@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { ArrowLeft, Clock3 } from "lucide-react";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
 import { ConfigurationNotice } from "@/components/configuration-notice";
-import { WorkspaceAccessNotice } from "@/components/workspace-access-notice";
+import { getCrmContext } from "@/lib/crm/context";
 import {
   crmModules,
   getModulePath,
@@ -47,6 +48,7 @@ async function loadRelated(
   supabase: NonNullable<Awaited<ReturnType<typeof createClient>>>,
   relation: string,
   id: string,
+  organizationId: string,
 ): Promise<DetailValue | null> {
   switch (relation) {
     case "companies": {
@@ -54,6 +56,7 @@ async function loadRelated(
         .from("companies")
         .select("id,name")
         .eq("id", id)
+        .eq("organization_id", organizationId)
         .maybeSingle();
       return data
         ? { label: data.name, href: `/dashboard/companies/${data.id}` }
@@ -64,6 +67,7 @@ async function loadRelated(
         .from("contacts")
         .select("id,full_name")
         .eq("id", id)
+        .eq("organization_id", organizationId)
         .maybeSingle();
       return data
         ? { label: data.full_name, href: `/dashboard/contacts/${data.id}` }
@@ -74,6 +78,7 @@ async function loadRelated(
         .from("leads")
         .select("id,full_name")
         .eq("id", id)
+        .eq("organization_id", organizationId)
         .maybeSingle();
       return data
         ? { label: data.full_name, href: `/dashboard/leads/${data.id}` }
@@ -84,18 +89,11 @@ async function loadRelated(
         .from("deals")
         .select("id,title")
         .eq("id", id)
+        .eq("organization_id", organizationId)
         .maybeSingle();
       return data
         ? { label: data.title, href: `/dashboard/deals/${data.id}` }
         : null;
-    }
-    case "profiles": {
-      const { data } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", id)
-        .maybeSingle();
-      return data ? { label: data.full_name || "Unnamed profile" } : null;
     }
     default:
       return null;
@@ -129,39 +127,19 @@ async function CrmRecordDetailContent({
     return <ConfigurationNotice />;
   }
 
-  const supabase = await createClient();
-  if (!supabase) {
-    return <ConfigurationNotice />;
+  await connection();
+  const context = await getCrmContext();
+  if (!context.ok) {
+    return <DashboardError message={context.error} />;
   }
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    redirect("/login");
-  }
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("organization_id,preferences")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profileError) {
-    console.error("Could not verify CRM record access:", profileError.message);
-    return (
-      <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
-        <DashboardError />
-      </main>
-    );
-  }
-  if (!profile?.organization_id) {
-    return <WorkspaceAccessNotice />;
-  }
-  const dateFormat = readDateFormat(profile.preferences);
+  const { supabase, organizationId } = context;
+  const dateFormat = readDateFormat(null);
 
   const { data: record, error } = await supabase
     .from(moduleKey)
     .select("*")
     .eq("id", id)
+    .eq("organization_id", organizationId)
     .maybeSingle();
   if (error) {
     console.error(`Could not load CRM ${moduleKey} details:`, error.message);
@@ -185,7 +163,7 @@ async function CrmRecordDetailContent({
   );
   const relationResults = await Promise.all(
     relationFields.map((field) =>
-      loadRelated(supabase, field.relation!, String(record[field.key])),
+      loadRelated(supabase, field.relation!, String(record[field.key]), organizationId),
     ),
   );
   relationFields.forEach((field, index) => {
@@ -209,6 +187,7 @@ async function CrmRecordDetailContent({
       .from("activities")
       .select("id,subject,activity_type,body,occurred_at")
       .eq(relationColumn, id)
+      .eq("organization_id", organizationId)
       .order("occurred_at", { ascending: false })
       .limit(50);
     if (activityResult.error) {
@@ -237,10 +216,11 @@ async function CrmRecordDetailContent({
       supabase,
       "contacts",
       leadConversion.contactId,
+      organizationId,
     );
   }
   if (leadConversion?.dealId) {
-    convertedDeal = await loadRelated(supabase, "deals", leadConversion.dealId);
+    convertedDeal = await loadRelated(supabase, "deals", leadConversion.dealId, organizationId);
   }
 
   return (
@@ -329,7 +309,7 @@ async function CrmRecordDetailContent({
       </section>
 
       {moduleKey === "companies" && (
-        <CompanyRelationships companyId={id} />
+        <CompanyRelationships companyId={id} organizationId={organizationId} />
       )}
 
       {(moduleKey === "leads" ||
@@ -372,7 +352,13 @@ async function CrmRecordDetailContent({
   );
 }
 
-async function CompanyRelationships({ companyId }: { companyId: string }) {
+async function CompanyRelationships({
+  companyId,
+  organizationId,
+}: {
+  companyId: string;
+  organizationId: string;
+}) {
   const supabase = await createClient();
   if (!supabase) {
     return null;
@@ -382,11 +368,13 @@ async function CompanyRelationships({ companyId }: { companyId: string }) {
       .from("contacts")
       .select("id,full_name,job_title")
       .eq("company_id", companyId)
+      .eq("organization_id", organizationId)
       .order("full_name"),
     supabase
       .from("deals")
       .select("id,title,status,value")
       .eq("company_id", companyId)
+      .eq("organization_id", organizationId)
       .order("created_at", { ascending: false }),
   ]);
   if (contacts.error || deals.error) {

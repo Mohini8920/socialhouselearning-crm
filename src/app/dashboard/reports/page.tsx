@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { ArrowDownToLine, BarChart3 } from "lucide-react";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
 import { ConfigurationNotice } from "@/components/configuration-notice";
-import { WorkspaceAccessNotice } from "@/components/workspace-access-notice";
-import { formatCrmValue, readCurrencyCode } from "@/lib/crm/currency";
+import { formatCrmValue } from "@/lib/crm/currency";
 import { readDateFormat } from "@/lib/crm/preferences";
 import { getModulePath, type ModuleKey } from "@/lib/crm/modules";
+import { getCrmContext } from "@/lib/crm/context";
 import { hasSupabaseConfig } from "@/lib/supabase/config";
-import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -111,43 +111,16 @@ async function ReportsContent({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
+  await connection();
   if (!hasSupabaseConfig()) {
     return <ConfigurationNotice />;
   }
-  const supabase = await createClient();
-  if (!supabase) {
-    return <ConfigurationNotice />;
+  const context = await getCrmContext();
+  if (!context.ok) {
+    return <DashboardError message={context.error} />;
   }
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return <WorkspaceAccessNotice profileUnavailable />;
-  }
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("organization_id,preferences")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profileError) {
-    console.error("Could not verify report workspace:", profileError.message);
-    return <DashboardError />;
-  }
-  if (!profile?.organization_id) {
-    return <WorkspaceAccessNotice />;
-  }
-  const dateFormat = readDateFormat(profile.preferences);
-  const { data: organization, error: organizationError } = await supabase
-    .from("organizations")
-    .select("settings")
-    .eq("id", profile.organization_id)
-    .maybeSingle();
-  if (organizationError || !organization) {
-    console.error("Could not load report currency settings:", organizationError?.message);
-    return <DashboardError />;
-  }
-  const currencyCode = readCurrencyCode(organization.settings);
+  const { supabase, organizationId, currencyCode } = context;
+  const dateFormat = readDateFormat(null);
 
   const search = await searchParams;
   const requestedReport = search.type ?? "";
@@ -174,6 +147,7 @@ async function ReportsContent({
     let query = supabase
       .from(table)
       .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
       .eq("status", status);
     if (from) query = query.gte("created_at", `${from}T00:00:00.000Z`);
     if (to) {
@@ -189,6 +163,7 @@ async function ReportsContent({
   let previewQuery = supabase
     .from(table)
     .select("*")
+    .eq("organization_id", organizationId)
     .order("created_at", { ascending: false })
     .limit(10);
   if (from) {
@@ -202,7 +177,8 @@ async function ReportsContent({
   const totalQueryPromise = (async () => {
       let query = supabase
         .from(table)
-        .select("id", { count: "exact", head: true });
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", organizationId);
       if (from) query = query.gte("created_at", `${from}T00:00:00.000Z`);
       if (to) {
         const exclusiveEnd = new Date(`${to}T00:00:00.000Z`);

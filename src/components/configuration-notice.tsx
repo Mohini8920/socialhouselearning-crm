@@ -28,7 +28,9 @@ export function ConfigurationNotice() {
                   Set NEXT_PUBLIC_SUPABASE_URL and
                   NEXT_PUBLIC_SUPABASE_ANON_KEY.
                 </li>
-                <li>Apply the CRM migration in your Supabase project.</li>
+                <li>
+                  Apply the base CRM schema and public CRM access migrations.
+                </li>
               </ol>
             </div>
           </div>

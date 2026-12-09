@@ -1,142 +1,75 @@
 # Social House Learning CRM
 
 CRM application for Social House Learning, built with the Next.js App Router,
-TypeScript, Tailwind CSS, Supabase Auth, and Supabase PostgreSQL. This
-repository contains CRM functionality only.
+TypeScript, Tailwind CSS, and Supabase PostgreSQL. This repository contains CRM
+functionality only and remains separate from HRM and the gateway.
 
-## Current implementation
+## Public access model
 
-- Supabase Google OAuth sign-in/sign-out and protected CRM routes. Workspace
-  access requires organization membership provisioned by an administrator.
-- A live dashboard for leads, contacts, companies, deals, tasks, pending
-  follow-ups, won revenue/value, lead conversion, pipeline, and actual recent
-  activities.
-- Searchable, filterable, paginated CRUD for leads, contacts, companies, deals,
-  tasks, follow-ups, and activities, with related-record selection, validation,
-  destructive-action confirmation, and row-level access enforcement.
-- Lead conversion to a contact and, when company information exists, an
-  associated company. Conversion can also create a deal and records the actual
-  conversion activity in one database transaction.
-- Record detail views, lead/contact/deal activity histories, and company
-  contact/deal relationships.
-- Date-filtered lead, deal, and task reports, plus authenticated CSV exports
-  of actual filtered CRM records.
-- Organization preferences, profile/date-format settings, role assignment for
-  admins, and a live database-connection status.
-- Tenant-scoped CRM schema, indexes, database functions, and row-level security
-  in `supabase/migrations/20261209000100_create_crm_schema.sql`.
-- Explicit configuration, loading, empty, and error states. The migration
-  creates no organizations, demo users, seed data, or sample business records.
+The CRM has no sign-in screen or route protection. Its server-side Supabase
+client uses only the public anon key. RLS grants anonymous read/write access to
+CRM business records belonging to the single existing `Social House Learning`
+organization.
+
+Anyone who can reach the CRM can read, create, update, and delete leads,
+contacts, companies, deals, tasks, follow-ups, and activities. This includes
+customer contact details and deal values. Use this model only with the explicit
+understanding that CRM business data is public.
+
+The shared `public.organizations` and `public.profiles` tables are not granted
+anonymous access. The public workspace resolver exposes only the organization
+ID needed for RLS and the CRM reporting currency. Profile, role, and membership
+management, including employee assignment fields, is unavailable without
+authentication. CRM RLS remains enabled and scopes public access to the
+organization named above; HRM tables and policies are not changed.
 
 ## Local setup
 
-1. Use the existing Supabase project. Copy `.env.example` to `.env.local` only
-   if the local file does not already exist.
-2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to
-   values from the same project. Never put a service-role key in the frontend
-   or `.env.example`.
-3. Before applying any migration, inspect the existing project's migration
-   history and schema. Do not rerun the CRM migration if its tables already
-   exist.
-4. Configure Google OAuth:
-   - In Supabase **Authentication → Sign In / Providers**, enable Google and
-     enter the OAuth client ID and client secret from Google Cloud. Keep the
-     client secret in Supabase only; it is not an application environment
-     variable.
-   - In Google Cloud, add the Supabase project's OAuth callback URL shown by
-     Supabase (normally `https://<project-ref>.supabase.co/auth/v1/callback`)
-     to the OAuth client's authorized redirect URIs.
-   - In Supabase **Authentication → URL Configuration**, add the CRM callback
-     to the redirect URL allow list: `http://localhost:4000/auth/callback` for
-     local development, plus the deployed CRM callback URL. Include the
-     configured base path, such as `/crm/auth/callback`, when deploying behind
-     the gateway.
-5. Sign in once with Google using the person who will own CRM administration.
-   The database trigger creates their profile, but does not assign organization
-   membership or admin privileges.
-6. In the Supabase SQL editor, run this one-time bootstrap after replacing the
-   email with that admin's Google email. It reuses the named organization if
-   exactly one exists, creates it otherwise, and refuses ambiguous or
-   conflicting membership:
+1. Copy `.env.example` to `.env.local` if the local file does not already exist.
+   Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the
+   existing SHL Supabase project. Never put a service-role key in the frontend.
+2. In the existing Supabase project, verify that
+   `supabase/migrations/20261209000100_create_crm_schema.sql` has already been
+   applied. If the CRM schema is not present, review and apply the base schema
+   migration first. Do not rerun it on an existing CRM database.
+3. Apply `supabase/migrations/20261209181000_enable_public_crm_access.sql` in
+   the Supabase SQL Editor. It does not create organizations or profiles and
+   does not expose the shared organization/profile tables.
+4. Confirm exactly one organization named `Social House Learning` exists. The
+   public resolver intentionally fails if there are zero or multiple matches.
+5. Install and start the app:
 
-   ```sql
-   do $$
-   declare
-     admin_user_id uuid;
-     target_organization_id uuid;
-     organization_count integer;
-   begin
-     select id into strict admin_user_id
-     from auth.users
-     where lower(email) = lower('replace-with-admin-google-email');
-
-     select count(*) into organization_count
-     from public.organizations
-     where name = 'Social House Learning';
-
-     if organization_count > 1 then
-       raise exception 'Multiple Social House Learning organizations exist; resolve this manually.';
-     elsif organization_count = 1 then
-       select id into target_organization_id
-       from public.organizations
-       where name = 'Social House Learning';
-     else
-       insert into public.organizations (name)
-       values ('Social House Learning')
-       returning id into target_organization_id;
-     end if;
-
-     update public.profiles
-     set organization_id = target_organization_id, role = 'admin'
-     where id = admin_user_id
-       and (
-         organization_id is null
-         or organization_id = target_organization_id
-       );
-
-     if not found then
-       raise exception 'The account already belongs to a different organization; no membership was changed.';
-     end if;
-   end;
-   $$;
+   ```sh
+   npm install
+   npm run dev
    ```
 
-   Keep initial organization and admin provisioning restricted to a trusted
-   project administrator. Never run this bootstrap for an intern account.
-7. Review and apply `supabase/migrations/20261209000200_add_crm_member_by_email.sql`
-   in the existing project. Do not rerun the original schema migration.
-8. Start the development server with `npm run dev`.
+   Open `http://localhost:3000` (or the port selected by Next.js). The legacy
+   `/login` URL redirects to the dashboard.
 
-### Adding interns
+## CRM modules
 
-After an organization admin has been provisioned and the member-helper
-migration has been applied, interns can join without passwords or manual UUID
-lookup:
+- Live dashboard metrics, pipeline, conversion analytics, and recent activities.
+- Searchable, filterable, paginated CRUD for leads, contacts, companies, deals,
+  tasks, follow-ups, and activities.
+- Lead conversion to a contact and, when company information exists, an
+  associated company and optional deal; conversion activity is recorded in the
+  database transaction.
+- Record detail views, activity histories, and company relationships.
+- Date-filtered lead, deal, and task reports, plus CSV exports of actual
+  filtered records.
+- Public workspace settings for reporting currency; profile preferences and
+  role management are unavailable without sign-in.
+- Explicit configuration, loading, empty, and error states. The app creates no
+  demo records or seed data.
 
-1. Each intern signs in once with their Google account.
-2. The organization admin opens **Settings → Roles & permissions** and enters
-   the same Google email under **Add as Member**.
-3. The app assigns the existing account the `member` role. It does not send an
-   email invitation, move accounts from another organization, or grant admin
-   permissions.
+## Gateway and Vercel
 
-The helper is defined in
-`supabase/migrations/20261209000200_add_crm_member_by_email.sql`. Review and
-apply this migration in the existing Supabase project before using the form;
-do not rerun the original schema migration.
-
-Without valid Supabase configuration, the application shows setup instructions
-instead of fabricated CRM data. When authenticated but not provisioned into an
-organization, the user must be assigned to one before CRM data is accessible.
-
-## Gateway deployment
-
-Set `NEXT_PUBLIC_BASE_PATH=/crm` at build time to serve this Next.js app behind
-the gateway at `/crm`. Next.js routing and its `Link` components handle the
-configured base path; do not hardcode a local development hostname. Set
-`NEXT_PUBLIC_APP_ORIGIN` to the Gateway's canonical HTTPS origin so OAuth and
-protected-route redirects remain on the unified domain. The common CRM/HRM
-switcher appears in the sidebar when this base path is enabled.
+Set `NEXT_PUBLIC_BASE_PATH=/crm` at build time to serve the app behind the
+gateway. Set `NEXT_PUBLIC_APP_ORIGIN` to the gateway's HTTPS origin for the
+CRM/HRM switcher. These variables are not used for authentication redirects.
+Configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in the
+CRM Vercel project.
 
 ## Checks
 

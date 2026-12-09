@@ -7,7 +7,7 @@ import {
   getModulePath,
   type ModuleKey,
 } from "@/lib/crm/modules";
-import { createClient } from "@/lib/supabase/server";
+import { getCrmContext } from "@/lib/crm/context";
 
 export type CrmActionState = {
   error?: string;
@@ -67,33 +67,6 @@ function readFormValues(moduleKey: ModuleKey, formData: FormData) {
   return values;
 }
 
-async function getWorkspaceContext() {
-  const supabase = await createClient();
-  if (!supabase) {
-    return { error: "Supabase is not configured." } as const;
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return { error: "Your session has expired. Sign in again." } as const;
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (profileError || !profile?.organization_id) {
-    return { error: "Your account is not assigned to a CRM organization." } as const;
-  }
-
-  return { supabase, user, organizationId: profile.organization_id } as const;
-}
-
 export async function createCrmRecord(
   moduleKeyValue: string,
   _previousState: CrmActionState,
@@ -114,8 +87,8 @@ export async function createCrmRecord(
     return { error: "Use the lead conversion action to convert a lead." };
   }
 
-  const context = await getWorkspaceContext();
-  if ("error" in context) {
+  const context = await getCrmContext();
+  if (!context.ok) {
     return { error: context.error };
   }
 
@@ -127,14 +100,7 @@ export async function createCrmRecord(
     ...recordValues,
     organization_id: context.organizationId,
   };
-  const { error } =
-    moduleKey === "activities"
-      ? await context.supabase
-          .from("activities")
-          .insert({ ...data, actor_id: context.user.id })
-      : await context.supabase
-          .from(moduleKey)
-          .insert({ ...data, created_by: context.user.id });
+  const { error } = await context.supabase.from(moduleKey).insert(data);
 
   if (error) {
     console.error(`Failed to create CRM ${moduleKey} record:`, error.message);
@@ -164,8 +130,8 @@ export async function updateCrmRecord(
     return { error: parsed.error.issues[0]?.message ?? "Check the form fields." };
   }
 
-  const context = await getWorkspaceContext();
-  if ("error" in context) {
+  const context = await getCrmContext();
+  if (!context.ok) {
     return { error: context.error };
   }
 
@@ -174,6 +140,7 @@ export async function updateCrmRecord(
       .from("leads")
       .select("status")
       .eq("id", recordId)
+      .eq("organization_id", context.organizationId)
       .maybeSingle();
     if (leadError || !currentLead) {
       return { error: "This lead could not be loaded. Refresh and try again." };
@@ -200,6 +167,7 @@ export async function updateCrmRecord(
     .from(moduleKey)
     .update(recordValues)
     .eq("id", recordId)
+    .eq("organization_id", context.organizationId)
     .select("id");
 
   if (error || data?.length !== 1) {
@@ -229,8 +197,8 @@ export async function deleteCrmRecord(
   }
 
   const moduleKey = moduleKeyValue;
-  const context = await getWorkspaceContext();
-  if ("error" in context) {
+  const context = await getCrmContext();
+  if (!context.ok) {
     return { error: context.error };
   }
 
@@ -238,6 +206,7 @@ export async function deleteCrmRecord(
     .from(moduleKey)
     .delete()
     .eq("id", recordId)
+    .eq("organization_id", context.organizationId)
     .select("id");
 
   if (error || data?.length !== 1) {
@@ -273,8 +242,8 @@ export async function convertLead(
     return { error: parsedValue.error.issues[0]?.message ?? "Enter a valid deal value." };
   }
 
-  const context = await getWorkspaceContext();
-  if ("error" in context) {
+  const context = await getCrmContext();
+  if (!context.ok) {
     return { error: context.error };
   }
 

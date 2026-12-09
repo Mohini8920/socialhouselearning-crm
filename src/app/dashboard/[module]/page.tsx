@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { ArrowLeft, ArrowRight, Plus, Search } from "lucide-react";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
 import { ConfigurationNotice } from "@/components/configuration-notice";
@@ -19,6 +20,7 @@ import {
   resolveModulePath,
   type ModuleKey,
 } from "@/lib/crm/modules";
+import { getCrmContext } from "@/lib/crm/context";
 import { readDateFormat } from "@/lib/crm/preferences";
 import { hasSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +44,7 @@ function isModuleKey(value: string): value is ModuleKey {
 async function loadChoices(
   supabase: NonNullable<Awaited<ReturnType<typeof createClient>>>,
   moduleKey: ModuleKey,
+  organizationId: string,
 ): Promise<{ choices: ChoiceMap; error: boolean }> {
   const fields = crmModules[moduleKey].fields.filter(
     (field) => field.type === "relation" && field.relation,
@@ -56,6 +59,7 @@ async function loadChoices(
         const result = await supabase
           .from("companies")
           .select("id,name")
+          .eq("organization_id", organizationId)
           .order("name")
           .limit(200);
         hasError ||= Boolean(result.error);
@@ -66,6 +70,7 @@ async function loadChoices(
         const result = await supabase
           .from("contacts")
           .select("id,full_name")
+          .eq("organization_id", organizationId)
           .order("full_name")
           .limit(200);
         hasError ||= Boolean(result.error);
@@ -79,6 +84,7 @@ async function loadChoices(
         const result = await supabase
           .from("leads")
           .select("id,full_name")
+          .eq("organization_id", organizationId)
           .order("full_name")
           .limit(200);
         hasError ||= Boolean(result.error);
@@ -92,23 +98,11 @@ async function loadChoices(
         const result = await supabase
           .from("deals")
           .select("id,title")
+          .eq("organization_id", organizationId)
           .order("title")
           .limit(200);
         hasError ||= Boolean(result.error);
         rows = (result.data ?? []).map((row) => ({ id: row.id, label: row.title }));
-        break;
-      }
-      case "profiles": {
-        const result = await supabase
-          .from("profiles")
-          .select("id,full_name")
-          .order("full_name")
-          .limit(200);
-        hasError ||= Boolean(result.error);
-        rows = (result.data ?? []).map((row) => ({
-          id: row.id,
-          label: row.full_name || "Unnamed profile",
-        }));
         break;
       }
     }
@@ -177,32 +171,13 @@ async function CrmModuleContent({
     return <ConfigurationNotice />;
   }
 
-  const supabase = await createClient();
-  if (!supabase) {
-    return <ConfigurationNotice />;
+  await connection();
+  const context = await getCrmContext();
+  if (!context.ok) {
+    return <DashboardError message={context.error} />;
   }
-  const { data: userResult, error: userError } = await supabase.auth.getUser();
-  if (userError || !userResult.user) {
-    return (
-      <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
-        <DashboardError />
-      </main>
-    );
-  }
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("preferences")
-    .eq("id", userResult.user.id)
-    .maybeSingle();
-  if (profileError || !profile) {
-    console.error("Could not load CRM display preferences:", profileError?.message);
-    return (
-      <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
-        <DashboardError />
-      </main>
-    );
-  }
-  const dateFormat = readDateFormat(profile.preferences);
+  const { supabase, organizationId } = context;
+  const dateFormat = readDateFormat(null);
 
   const paramsData = await searchParams;
   const search = (paramsData.q ?? "")
@@ -226,6 +201,7 @@ async function CrmModuleContent({
   let query = supabase
     .from(moduleKey)
     .select("*", { count: "exact" })
+    .eq("organization_id", organizationId)
     .order("created_at", { ascending: false });
   if (search) {
     query = query.or(
@@ -240,7 +216,7 @@ async function CrmModuleContent({
   const [{ data, error, count }, { choices, error: choicesError }] =
     await Promise.all([
       query.range(queryStart, queryStart + pageSize - 1),
-      loadChoices(supabase, moduleKey),
+      loadChoices(supabase, moduleKey, organizationId),
     ]);
 
   if (error || choicesError) {

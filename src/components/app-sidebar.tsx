@@ -12,12 +12,10 @@ import {
   ChevronDown,
   ContactRound,
   LayoutDashboard,
-  LogOut,
   Settings2,
   UsersRound,
   Workflow,
 } from "lucide-react";
-import { signOut } from "@/app/login/actions";
 
 const navigation = [
   {
@@ -51,27 +49,16 @@ const navigation = [
 ];
 
 type AppSidebarProps = {
-  email: string;
-  name: string | null;
   organizationName: string;
 };
 
 export function AppSidebar({
-  email,
-  name,
   organizationName,
 }: AppSidebarProps) {
   const pathname = usePathname();
-  const displayName = name || email.split("@")[0];
   const gatewayOrigin = process.env.NEXT_PUBLIC_APP_ORIGIN?.replace(/\/+$/, "");
   const gatewayEnabled =
     process.env.NEXT_PUBLIC_BASE_PATH === "/crm" && Boolean(gatewayOrigin);
-  const initials = displayName
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("");
 
   return (
     <aside className="flex min-h-screen w-[252px] shrink-0 flex-col border-r border-[#e8eaf0] bg-white px-4 py-5 max-lg:w-[220px] max-md:min-h-0 max-md:w-full max-md:border-r-0 max-md:border-b max-md:px-5">
@@ -158,29 +145,9 @@ export function AppSidebar({
       </nav>
 
       <div className="border-t border-[#eceef2] pt-4">
-        <div className="flex items-center gap-2.5 px-1">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e7ff] text-xs font-semibold text-[#4845d2]">
-            {initials || "U"}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs font-semibold text-[#343744]">
-              {displayName}
-            </span>
-            <span className="mt-0.5 block truncate text-[10px] text-[#898e9a]">
-              {email}
-            </span>
-          </span>
-          <form action={signOut}>
-            <button
-              aria-label="Sign out"
-              className="flex size-8 items-center justify-center rounded-lg text-[#858a97] transition hover:bg-[#f1f2f5] hover:text-[#343744]"
-              title="Sign out"
-              type="submit"
-            >
-              <LogOut size={16} />
-            </button>
-          </form>
-        </div>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-900">
+          Public CRM access is enabled. Anyone who can reach this site may view and change customer records.
+        </p>
       </div>
     </aside>
   );

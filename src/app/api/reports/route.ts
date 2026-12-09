@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCrmContext } from "@/lib/crm/context";
 import { crmModules, resolveModulePath } from "@/lib/crm/modules";
-import { createClient } from "@/lib/supabase/server";
 
 const exportLimit = 10000;
 
@@ -45,31 +45,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const supabase = await createClient();
-  if (!supabase) {
+  const context = await getCrmContext();
+  if (!context.ok) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
+      { error: context.error },
       { status: 503 },
     );
   }
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json({ error: "Sign in to export CRM records." }, { status: 401 });
-  }
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profileError || !profile?.organization_id) {
-    return NextResponse.json(
-      { error: "Your account is not assigned to a CRM organization." },
-      { status: 403 },
-    );
-  }
+  const { supabase, organizationId } = context;
 
   const definition = crmModules[moduleKey];
   const columns = [
@@ -83,6 +66,7 @@ export async function GET(request: NextRequest) {
       columns.map(({ key }) => key).join(","),
       { count: "exact" },
     )
+    .eq("organization_id", organizationId)
     .order("created_at", { ascending: false });
   if (from) {
     query = query.gte("created_at", `${from}T00:00:00.000Z`);

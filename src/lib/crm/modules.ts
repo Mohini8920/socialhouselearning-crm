@@ -18,7 +18,7 @@ export type ModuleField = {
   type: "text" | "email" | "tel" | "textarea" | "select" | "date" | "number" | "relation";
   required?: boolean;
   options?: FieldOption[];
-  relation?: "companies" | "contacts" | "leads" | "deals" | "profiles";
+  relation?: "companies" | "contacts" | "leads" | "deals";
 };
 
 export type ModuleDefinition = {
@@ -78,7 +78,6 @@ export const crmModules: Record<ModuleKey, ModuleDefinition> = {
       { key: "company_id", label: "Linked company", type: "relation", relation: "companies" },
       { key: "source", label: "Source", type: "text" },
       { key: "status", label: "Status", type: "select", required: true, options: leadStatuses },
-      { key: "assigned_user_id", label: "Assigned employee", type: "relation", relation: "profiles" },
       { key: "notes", label: "Notes", type: "textarea" },
     ],
   },
@@ -102,7 +101,6 @@ export const crmModules: Record<ModuleKey, ModuleDefinition> = {
       { key: "job_title", label: "Job title", type: "text" },
       { key: "address", label: "Address", type: "textarea" },
       { key: "notes", label: "Notes", type: "textarea" },
-      { key: "assigned_user_id", label: "Assigned employee", type: "relation", relation: "profiles" },
     ],
   },
   companies: {
@@ -151,7 +149,6 @@ export const crmModules: Record<ModuleKey, ModuleDefinition> = {
       { key: "stage", label: "Pipeline stage", type: "text", required: true },
       { key: "status", label: "Status", type: "select", required: true, options: simpleStatus },
       { key: "expected_close_date", label: "Expected close date", type: "date" },
-      { key: "assigned_user_id", label: "Assigned employee", type: "relation", relation: "profiles" },
       { key: "notes", label: "Notes", type: "textarea" },
     ],
   },
@@ -186,7 +183,6 @@ export const crmModules: Record<ModuleKey, ModuleDefinition> = {
         ],
       },
       { key: "status", label: "Status", type: "select", required: true, options: taskStatuses },
-      { key: "assigned_user_id", label: "Assigned employee", type: "relation", relation: "profiles" },
       { key: "lead_id", label: "Related lead", type: "relation", relation: "leads" },
       { key: "contact_id", label: "Related contact", type: "relation", relation: "contacts" },
       { key: "deal_id", label: "Related deal", type: "relation", relation: "deals" },
@@ -236,7 +232,6 @@ export const crmModules: Record<ModuleKey, ModuleDefinition> = {
           { label: "Cancelled", value: "cancelled" },
         ],
       },
-      { key: "assigned_user_id", label: "Assigned employee", type: "relation", relation: "profiles" },
       { key: "lead_id", label: "Related lead", type: "relation", relation: "leads" },
       { key: "contact_id", label: "Related contact", type: "relation", relation: "contacts" },
       { key: "deal_id", label: "Related deal", type: "relation", relation: "deals" },

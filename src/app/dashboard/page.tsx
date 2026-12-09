@@ -17,10 +17,10 @@ import {
 } from "@/components/dashboard/dashboard-panels";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
 import { MetricCard } from "@/components/dashboard/metric-card";
-import { formatCrmValue, readCurrencyCode } from "@/lib/crm/currency";
+import { formatCrmValue } from "@/lib/crm/currency";
 import { readDateFormat } from "@/lib/crm/preferences";
+import { getCrmContext } from "@/lib/crm/context";
 import { hasSupabaseConfig } from "@/lib/supabase/config";
-import { createClient } from "@/lib/supabase/server";
 import DashboardLoading from "./loading";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -45,31 +45,14 @@ type DashboardData = {
 };
 
 async function loadDashboardData(): Promise<DashboardData | null> {
-  const supabase = await createClient();
-  if (!supabase) {
+  const context = await getCrmContext();
+  if (!context.ok) {
+    console.error("Could not load CRM dashboard:", context.error);
     return null;
   }
-
-  const { data: userResult, error: userError } = await supabase.auth.getUser();
-  if (userError || !userResult.user) {
-    console.error("Could not verify dashboard user:", userError?.message);
-    return null;
-  }
-  const { data: userProfile, error: profileError } = await supabase
-    .from("profiles")
-    .select("organization_id,preferences")
-    .eq("id", userResult.user.id)
-    .maybeSingle();
-  if (profileError) {
-    console.error("Could not load dashboard organization:", profileError.message);
-    return null;
-  }
-  if (!userProfile?.organization_id) {
-    return null;
-  }
+  const { supabase, organizationId, currencyCode } = context;
 
   const [
-    organization,
     leads,
     convertedLeads,
     contacts,
@@ -83,34 +66,30 @@ async function loadDashboardData(): Promise<DashboardData | null> {
     openDeals,
     activities,
   ] = await Promise.all([
-    supabase
-      .from("organizations")
-      .select("settings")
-      .eq("id", userProfile.organization_id)
-      .maybeSingle(),
-    supabase.from("leads").select("id", { count: "exact", head: true }),
+    supabase.from("leads").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
     supabase
       .from("leads")
       .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
       .eq("status", "converted"),
-    supabase.from("contacts").select("id", { count: "exact", head: true }),
-    supabase.from("companies").select("id", { count: "exact", head: true }),
-    supabase.from("deals").select("id", { count: "exact", head: true }),
-    supabase.from("deals").select("id", { count: "exact", head: true }).eq("status", "open"),
-    supabase.from("deals").select("id", { count: "exact", head: true }).eq("status", "won"),
-    supabase.from("deals").select("id", { count: "exact", head: true }).eq("status", "lost"),
-    supabase.from("tasks").select("id", { count: "exact", head: true }),
-    supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "pending"),
-    supabase.from("deals").select("stage,value").eq("status", "open"),
+    supabase.from("contacts").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
+    supabase.from("companies").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
+    supabase.from("deals").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
+    supabase.from("deals").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "open"),
+    supabase.from("deals").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "won"),
+    supabase.from("deals").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "lost"),
+    supabase.from("tasks").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
+    supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "pending"),
+    supabase.from("deals").select("stage,value").eq("organization_id", organizationId).eq("status", "open"),
     supabase
       .from("activities")
       .select("id,subject,activity_type,created_at")
+      .eq("organization_id", organizationId)
       .order("created_at", { ascending: false })
       .limit(5),
   ]);
 
   const errors = [
-    organization.error,
     leads.error,
     convertedLeads.error,
     contacts.error,
@@ -163,8 +142,8 @@ async function loadDashboardData(): Promise<DashboardData | null> {
     tasks: tasks.count ?? 0,
     pendingFollowUps: followUps.count ?? 0,
     revenue: Number(revenue ?? 0),
-    currencyCode: readCurrencyCode(organization.data?.settings),
-    dateFormat: readDateFormat(userProfile.preferences),
+    currencyCode,
+    dateFormat: readDateFormat(null),
     pipeline: [...pipelineMap.values()].sort((a, b) => b.value - a.value),
     activities: (activities.data ?? []) as ActivityItem[],
   };
@@ -181,6 +160,7 @@ export default async function DashboardPage() {
 }
 
 async function DashboardContent() {
+  await connection();
   if (!hasSupabaseConfig()) {
     return <ConfigurationNotice />;
   }
