@@ -1,0 +1,515 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
+import { ArrowLeft, ArrowRight, Plus, Search } from "lucide-react";
+import { DashboardError } from "@/components/dashboard/dashboard-error";
+import { ConfigurationNotice } from "@/components/configuration-notice";
+import { DeleteRecordButton, RecordForm } from "@/app/dashboard/records/record-form";
+import { LeadConversionControl } from "@/app/dashboard/records/lead-conversion-control";
+import { FollowUpStatus } from "@/app/dashboard/records/follow-up-status";
+import {
+  createCrmRecord,
+  deleteCrmRecord,
+  updateCrmRecord,
+} from "@/app/dashboard/records/actions";
+import {
+  crmModules,
+  getModulePath,
+  resolveModulePath,
+  type ModuleKey,
+} from "@/lib/crm/modules";
+import { readDateFormat } from "@/lib/crm/preferences";
+import { hasSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
+
+type Choice = { id: string; label: string };
+type ChoiceMap = Record<string, Choice[]>;
+type SearchParams = {
+  q?: string;
+  status?: string;
+  page?: string;
+};
+
+const pageSize = 20;
+
+export const metadata: Metadata = { title: "CRM records" };
+
+function isModuleKey(value: string): value is ModuleKey {
+  return resolveModulePath(value) !== null;
+}
+
+async function loadChoices(
+  supabase: NonNullable<Awaited<ReturnType<typeof createClient>>>,
+  moduleKey: ModuleKey,
+): Promise<{ choices: ChoiceMap; error: boolean }> {
+  const fields = crmModules[moduleKey].fields.filter(
+    (field) => field.type === "relation" && field.relation,
+  );
+  const choices: ChoiceMap = {};
+  let hasError = false;
+
+  for (const field of fields) {
+    let rows: Array<{ id: string; label: string }> = [];
+    switch (field.relation) {
+      case "companies": {
+        const result = await supabase
+          .from("companies")
+          .select("id,name")
+          .order("name")
+          .limit(200);
+        hasError ||= Boolean(result.error);
+        rows = (result.data ?? []).map((row) => ({ id: row.id, label: row.name }));
+        break;
+      }
+      case "contacts": {
+        const result = await supabase
+          .from("contacts")
+          .select("id,full_name")
+          .order("full_name")
+          .limit(200);
+        hasError ||= Boolean(result.error);
+        rows = (result.data ?? []).map((row) => ({
+          id: row.id,
+          label: row.full_name,
+        }));
+        break;
+      }
+      case "leads": {
+        const result = await supabase
+          .from("leads")
+          .select("id,full_name")
+          .order("full_name")
+          .limit(200);
+        hasError ||= Boolean(result.error);
+        rows = (result.data ?? []).map((row) => ({
+          id: row.id,
+          label: row.full_name,
+        }));
+        break;
+      }
+      case "deals": {
+        const result = await supabase
+          .from("deals")
+          .select("id,title")
+          .order("title")
+          .limit(200);
+        hasError ||= Boolean(result.error);
+        rows = (result.data ?? []).map((row) => ({ id: row.id, label: row.title }));
+        break;
+      }
+      case "profiles": {
+        const result = await supabase
+          .from("profiles")
+          .select("id,full_name")
+          .order("full_name")
+          .limit(200);
+        hasError ||= Boolean(result.error);
+        rows = (result.data ?? []).map((row) => ({
+          id: row.id,
+          label: row.full_name || "Unnamed profile",
+        }));
+        break;
+      }
+    }
+
+    choices[field.key] = rows;
+  }
+
+  return { choices, error: hasError };
+}
+
+function formatCell(value: unknown, key: string, dateFormat?: string) {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  const text = String(value);
+  if (key.endsWith("_at") || key.endsWith("_date")) {
+    const date = new Date(text);
+    if (Number.isNaN(date.getTime())) {
+      return text;
+    }
+    return new Intl.DateTimeFormat(dateFormat, {
+      dateStyle: "medium",
+      ...(key.endsWith("_at") ? { timeStyle: "short" as const } : {}),
+    }).format(date);
+  }
+  return text.replaceAll("_", " ");
+}
+
+function buildPageHref(moduleKey: ModuleKey, page: number, q: string, status: string) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (status) params.set("status", status);
+  if (page > 1) params.set("page", String(page));
+  const query = params.toString();
+  return `/dashboard/${getModulePath(moduleKey)}${query ? `?${query}` : ""}`;
+}
+
+export default function CrmModulePage(props: {
+  params: Promise<{ module: string }>;
+  searchParams: Promise<SearchParams>;
+}) {
+  return (
+    <Suspense fallback={<ModuleLoading />}>
+      <CrmModuleContent {...props} />
+    </Suspense>
+  );
+}
+
+async function CrmModuleContent({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ module: string }>;
+  searchParams: Promise<SearchParams>;
+}) {
+  const { module: moduleParam } = await params;
+  if (!isModuleKey(moduleParam)) {
+    notFound();
+  }
+  const moduleKey = resolveModulePath(moduleParam);
+  if (!moduleKey) {
+    notFound();
+  }
+  const definition = crmModules[moduleKey];
+  if (!hasSupabaseConfig()) {
+    return <ConfigurationNotice />;
+  }
+
+  const supabase = await createClient();
+  if (!supabase) {
+    return <ConfigurationNotice />;
+  }
+  const { data: userResult, error: userError } = await supabase.auth.getUser();
+  if (userError || !userResult.user) {
+    return (
+      <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
+        <DashboardError />
+      </main>
+    );
+  }
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("preferences")
+    .eq("id", userResult.user.id)
+    .maybeSingle();
+  if (profileError || !profile) {
+    console.error("Could not load CRM display preferences:", profileError?.message);
+    return (
+      <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
+        <DashboardError />
+      </main>
+    );
+  }
+  const dateFormat = readDateFormat(profile.preferences);
+
+  const paramsData = await searchParams;
+  const search = (paramsData.q ?? "")
+    .trim()
+    .slice(0, 120)
+    .replace(/[,%_*()]/g, "");
+  const requestedStatus = paramsData.status ?? "";
+  const status =
+    definition.filterOptions?.some((option) => option.value === requestedStatus)
+      ? requestedStatus
+      : "";
+  const requestedPage = Number.parseInt(paramsData.page ?? "1", 10);
+  const currentPage =
+    Number.isSafeInteger(requestedPage) &&
+    requestedPage > 0 &&
+    requestedPage <= 10000
+      ? requestedPage
+      : 1;
+  const queryStart = (currentPage - 1) * pageSize;
+
+  let query = supabase
+    .from(moduleKey)
+    .select("*", { count: "exact" })
+    .order("created_at", { ascending: false });
+  if (search) {
+    query = query.or(
+      definition.searchColumns
+        .map((column) => `${column}.ilike.%${search}%`)
+        .join(","),
+    );
+  }
+  if (status && definition.filterField) {
+    query = query.eq(definition.filterField, status);
+  }
+  const [{ data, error, count }, { choices, error: choicesError }] =
+    await Promise.all([
+      query.range(queryStart, queryStart + pageSize - 1),
+      loadChoices(supabase, moduleKey),
+    ]);
+
+  if (error || choicesError) {
+    if (error) console.error(`Could not load CRM ${moduleKey}:`, error.message);
+    if (choicesError) console.error(`Could not load CRM ${moduleKey} options.`);
+    return (
+      <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
+        <DashboardError />
+      </main>
+    );
+  }
+
+  const records = data ?? [];
+  const totalCount = count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  if (currentPage > totalPages) {
+    redirect(buildPageHref(moduleKey, totalPages, search, status));
+  }
+  const createAction = createCrmRecord.bind(null, moduleKey);
+  const deleteAction = deleteCrmRecord.bind(null, moduleKey);
+
+  return (
+    <main className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 sm:py-9">
+      <Link
+        className="inline-flex items-center gap-2 text-xs font-medium text-[#7b808d] transition hover:text-[#4845d2]"
+        href="/dashboard"
+      >
+        <ArrowLeft size={14} /> Dashboard
+      </Link>
+      <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-[#828795]">CRM / {definition.title}</p>
+          <h1 className="mt-2 text-[26px] font-semibold tracking-[-0.04em] text-[#252833]">
+            {definition.title}
+          </h1>
+          <p className="mt-1 text-sm text-[#7b808d]">{definition.description}</p>
+        </div>
+        <details className="group relative">
+          <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg bg-[#4845d2] px-4 text-sm font-semibold text-white transition hover:bg-[#3936b9] [&::-webkit-details-marker]:hidden">
+            <Plus size={16} /> Add {definition.singular}
+          </summary>
+          <div className="absolute right-0 z-10 mt-2 max-h-[75vh] w-[min(580px,calc(100vw-2.5rem))] overflow-auto rounded-xl border border-[#e8eaf0] bg-white p-5 shadow-xl sm:p-6">
+            <h2 className="mb-4 text-base font-semibold text-[#30333e]">
+              Create {definition.singular}
+            </h2>
+            <RecordForm
+              action={createAction}
+              choices={choices}
+              definition={definition}
+              submitLabel={`Create ${definition.singular}`}
+            />
+          </div>
+        </details>
+      </header>
+
+      <section className="mt-6 overflow-hidden rounded-xl border border-[#e8eaf0] bg-white">
+        <form className="flex flex-wrap items-center gap-2 border-b border-[#eceef2] p-4" method="get">
+          <label className="relative min-w-[220px] flex-1">
+            <Search
+              aria-hidden="true"
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9297a3]"
+              size={16}
+            />
+            <span className="sr-only">Search {definition.title.toLowerCase()}</span>
+            <input
+              className="h-9 w-full rounded-lg border border-[#e4e6ec] pl-9 pr-3 text-sm outline-none transition focus:border-[#7774e5] focus:ring-4 focus:ring-[#4845d2]/10"
+              defaultValue={search}
+              maxLength={120}
+              name="q"
+              placeholder={`Search ${definition.title.toLowerCase()}...`}
+              type="search"
+            />
+          </label>
+          {definition.filterOptions && (
+            <label>
+              <span className="sr-only">Filter by status</span>
+              <select
+                className="h-9 min-w-[140px] rounded-lg border border-[#e4e6ec] bg-white px-3 text-sm text-[#535967] outline-none focus:border-[#7774e5]"
+                defaultValue={status}
+                name="status"
+              >
+                <option value="">All statuses</option>
+                {definition.filterOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            className="h-9 rounded-lg border border-[#e4e6ec] px-3 text-sm font-medium text-[#555b68] transition hover:bg-[#f7f8fa]"
+            type="submit"
+          >
+            Apply
+          </button>
+          {(search || status) && (
+            <Link
+              className="px-2 py-2 text-xs font-medium text-[#777d8a] hover:text-[#4845d2]"
+              href={`/dashboard/${getModulePath(moduleKey)}`}
+            >
+              Clear
+            </Link>
+          )}
+          <p className="ml-auto text-xs text-[#858a97]">
+            {totalCount.toLocaleString()} {totalCount === 1 ? "record" : "records"}
+          </p>
+        </form>
+
+        {records.length === 0 ? (
+          <div className="flex min-h-64 flex-col items-center justify-center px-5 py-12 text-center">
+            <span className="flex size-11 items-center justify-center rounded-full bg-[#f0efff] text-[#514ed5]">
+              <Search size={19} />
+            </span>
+            <h2 className="mt-4 text-sm font-semibold text-[#3d414c]">
+              {search || status
+                ? `No ${definition.title.toLowerCase()} match those filters`
+                : `No ${definition.title.toLowerCase()} found`}
+            </h2>
+            <p className="mt-1 max-w-sm text-xs leading-5 text-[#858a97]">
+              {search || status
+                ? "Try changing the search or status filter."
+                : `Create your first ${definition.singular} to get started.`}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[#eceef2] bg-[#fafbfc]">
+                  {definition.columns.map((column) => (
+                    <th
+                      className="px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#858a97]"
+                      key={column.key}
+                      scope="col"
+                    >
+                      {column.label}
+                    </th>
+                  ))}
+                  <th
+                    className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-[0.1em] text-[#858a97]"
+                    scope="col"
+                  >
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f0f1f4]">
+                {records.map((record) => (
+                  <tr className="align-top transition hover:bg-[#fcfcfe]" key={record.id}>
+                    {definition.columns.map((column) => {
+                      return (
+                      <td className="max-w-[260px] px-4 py-3.5 text-xs text-[#535967]" key={column.key}>
+                        {column.key === "status" ? (
+                          moduleKey === "follow_ups" ? (
+                            <FollowUpStatus
+                              date={typeof record.follow_up_at === "string" ? record.follow_up_at : null}
+                              label={formatCell(record[column.key], column.key, dateFormat)}
+                              status={String(record.status ?? "")}
+                            />
+                          ) : (
+                            <span className="inline-flex rounded-full bg-[#f1f2f5] px-2.5 py-1 text-[10px] font-medium capitalize text-[#59606e]">
+                              {formatCell(record[column.key], column.key, dateFormat)}
+                            </span>
+                          )
+                        ) : (
+                          column.key === definition.nameField ? (
+                            <Link
+                              className="font-semibold text-[#4845d2] hover:underline"
+                              href={`/dashboard/${getModulePath(moduleKey)}/${record.id}`}
+                            >
+                              {formatCell(record[column.key], column.key, dateFormat)}
+                            </Link>
+                          ) : (
+                            <span title={String(record[column.key] ?? "")}>
+                              {formatCell(record[column.key], column.key)}
+                            </span>
+                          )
+                        )}
+                      </td>
+                    );
+                    })}
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {moduleKey === "leads" && (
+                          <LeadConversionControl
+                            converted={record.status === "converted"}
+                            leadId={record.id}
+                          />
+                        )}
+                        <details className="relative text-left">
+                          <summary className="cursor-pointer rounded-md border border-[#e4e6ec] px-2.5 py-1.5 text-xs font-medium text-[#555b68] transition hover:bg-[#f7f8fa] [&::-webkit-details-marker]:hidden">
+                            Edit
+                          </summary>
+                          <div className="absolute right-0 z-10 mt-2 max-h-[75vh] w-[min(580px,calc(100vw-2.5rem))] overflow-auto rounded-xl border border-[#e8eaf0] bg-white p-5 text-left shadow-xl sm:p-6">
+                            <h2 className="mb-4 text-base font-semibold text-[#30333e]">
+                              Edit {definition.singular}
+                            </h2>
+                            <RecordForm
+                              action={updateCrmRecord.bind(null, moduleKey, record.id)}
+                              choices={choices}
+                              definition={definition}
+                              initialValues={record}
+                              submitLabel="Save changes"
+                            />
+                          </div>
+                        </details>
+                        <DeleteRecordButton
+                          action={deleteAction}
+                          moduleKey={moduleKey}
+                          recordId={record.id}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <nav
+            aria-label="Pagination"
+            className="flex items-center justify-between border-t border-[#eceef2] px-4 py-3"
+          >
+            <p className="text-xs text-[#858a97]">
+              Page {currentPage} of {totalPages}
+            </p>
+            <div className="flex gap-2">
+              <Link
+                aria-disabled={currentPage <= 1}
+                className={`flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs ${
+                  currentPage <= 1
+                    ? "pointer-events-none border-[#eceef2] text-[#b4b8c1]"
+                    : "border-[#e4e6ec] text-[#555b68] hover:bg-[#f7f8fa]"
+                }`}
+                href={buildPageHref(moduleKey, currentPage - 1, search, status)}
+              >
+                <ArrowLeft size={13} /> Previous
+              </Link>
+              <Link
+                aria-disabled={currentPage >= totalPages}
+                className={`flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs ${
+                  currentPage >= totalPages
+                    ? "pointer-events-none border-[#eceef2] text-[#b4b8c1]"
+                    : "border-[#e4e6ec] text-[#555b68] hover:bg-[#f7f8fa]"
+                }`}
+                href={buildPageHref(moduleKey, currentPage + 1, search, status)}
+              >
+                Next <ArrowRight size={13} />
+              </Link>
+            </div>
+          </nav>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function ModuleLoading() {
+  return (
+    <main
+      aria-label="Loading CRM records"
+      className="mx-auto max-w-[1440px] animate-pulse px-5 py-9 sm:px-8"
+    >
+      <div className="h-3 w-24 rounded bg-[#e6e8ed]" />
+      <div className="mt-4 h-8 w-40 rounded bg-[#e6e8ed]" />
+      <div className="mt-6 h-64 rounded-xl border border-[#e8eaf0] bg-white" />
+    </main>
+  );
+}
