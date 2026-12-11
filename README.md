@@ -25,19 +25,22 @@ organization named above; HRM tables and policies are not changed.
 
 ## Local setup
 
-1. Copy `.env.example` to `.env.local` if the local file does not already exist.
-   Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the
-   existing SHL Supabase project. Never put a service-role key in the frontend.
-2. In the existing Supabase project, verify that
+1. For deployed CRM access, no Supabase key or email verification is required
+   from interns. Vercel contains the project's public Supabase configuration.
+   Do not share or commit API keys.
+2. Local developers who run the app themselves can copy `.env.example` to
+   `.env.local` and obtain the public project values from an approved maintainer.
+   Never put a service-role or private key in the frontend.
+3. In the existing Supabase project, verify that
    `supabase/migrations/20261209000100_create_crm_schema.sql` has already been
    applied. If the CRM schema is not present, review and apply the base schema
    migration first. Do not rerun it on an existing CRM database.
-3. Apply `supabase/migrations/20261209181000_enable_public_crm_access.sql` in
+4. Apply `supabase/migrations/20261209181000_enable_public_crm_access.sql` in
    the Supabase SQL Editor. It does not create organizations or profiles and
    does not expose the shared organization/profile tables.
-4. Confirm exactly one organization named `Social House Learning` exists. The
+5. Confirm exactly one organization named `Social House Learning` exists. The
    public resolver intentionally fails if there are zero or multiple matches.
-5. Install and start the app:
+6. Install and start the app:
 
    ```sh
    npm install
