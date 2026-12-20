@@ -29,7 +29,16 @@ export function ConfigurationNotice() {
                   NEXT_PUBLIC_SUPABASE_ANON_KEY.
                 </li>
                 <li>
-                  Apply the base CRM schema and public CRM access migrations.
+                  Set SUPABASE_SERVICE_ROLE_KEY on the server to send member
+                  invitations.
+                </li>
+                <li>
+                  Set RESEND_API_KEY and RESEND_FROM_EMAIL on the server to
+                  deliver invitation emails.
+                </li>
+                <li>
+                  Apply the CRM schema, membership, public access, and
+                  authentication migrations.
                 </li>
               </ol>
             </div>

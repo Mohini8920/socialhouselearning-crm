@@ -47,9 +47,17 @@ export async function GET(request: NextRequest) {
 
   const context = await getCrmContext();
   if (!context.ok) {
+    // Keep unauthenticated and non-member failures distinguishable for API clients.
     return NextResponse.json(
       { error: context.error },
-      { status: 503 },
+      {
+        status:
+          context.code === "unauthenticated"
+            ? 401
+            : context.code === "forbidden"
+              ? 403
+              : 503,
+      },
     );
   }
   const { supabase, organizationId } = context;

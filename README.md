@@ -4,42 +4,80 @@ CRM application for Social House Learning, built with the Next.js App Router,
 TypeScript, Tailwind CSS, and Supabase PostgreSQL. This repository contains CRM
 functionality only and remains separate from HRM and the gateway.
 
-## Public access model
+## Authentication and access
 
-The CRM has no sign-in screen or route protection. Its server-side Supabase
-client uses only the public anon key. RLS grants anonymous read/write access to
-CRM business records belonging to the single existing `Social House Learning`
-organization.
+CRM access requires an invited Supabase email/password account. Google sign-in
+and open user registration are not provided. Administrators invite an email
+address from **Settings**; Supabase Auth generates a one-time invitation link
+and Resend delivers it so the new member can set their password. Existing
+Supabase accounts can be granted CRM membership from the same form. Members can
+change their password from Settings.
 
-Anyone who can reach the CRM can read, create, update, and delete leads,
-contacts, companies, deals, tasks, follow-ups, and activities. This includes
-customer contact details and deal values. Use this model only with the explicit
-understanding that CRM business data is public.
-
-The shared `public.organizations` and `public.profiles` tables are not granted
-anonymous access. The public workspace resolver exposes only the organization
-ID needed for RLS and the CRM reporting currency. Profile, role, and membership
-management, including employee assignment fields, is unavailable without
-authentication. CRM RLS remains enabled and scopes public access to the
-organization named above; HRM tables and policies are not changed.
+The authentication migration removes anonymous access from CRM records and
+relies on Supabase Auth, organization membership, and row-level security.
+Administrators should disable public sign-ups in Supabase Auth settings.
+Organization and CRM data remain separate from HRM tables and policies.
 
 ## Local setup
 
-1. For deployed CRM access, no Supabase key or email verification is required
-   from interns. Vercel contains the project's public Supabase configuration.
-   Do not share or commit API keys.
-2. Local developers who run the app themselves can copy `.env.example` to
-   `.env.local` and obtain the public project values from an approved maintainer.
-   Never put a service-role or private key in the frontend.
-3. In the existing Supabase project, verify that
-   `supabase/migrations/20261209000100_create_crm_schema.sql` has already been
-   applied. If the CRM schema is not present, review and apply the base schema
-   migration first. Do not rerun it on an existing CRM database.
-4. Apply `supabase/migrations/20261209181000_enable_public_crm_access.sql` in
-   the Supabase SQL Editor. It does not create organizations or profiles and
-   does not expose the shared organization/profile tables.
-5. Confirm exactly one organization named `Social House Learning` exists. The
-   public resolver intentionally fails if there are zero or multiple matches.
+1. Copy `.env.example` to `.env.local` if the local file does not already exist.
+   Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and
+   `SUPABASE_SERVICE_ROLE_KEY` from the existing SHL Supabase project. Also set
+   `RESEND_API_KEY` and `RESEND_FROM_EMAIL` using a Resend API key and a sender
+   address on a verified Resend domain. The service-role key and Resend API key
+   are server-only secrets and must never use a `NEXT_PUBLIC_` prefix. Set
+   `NEXT_PUBLIC_APP_URL` to the app's origin (locally this is
+   `http://localhost:3000`).
+2. Verify that
+   `supabase/migrations/20261209000100_create_crm_schema.sql`,
+   `supabase/migrations/20261209000200_add_crm_member_by_email.sql`, and
+   `supabase/migrations/20261209181000_enable_public_crm_access.sql` have been
+   applied to the existing Supabase project. Do not rerun the base schema on
+   an existing CRM database.
+3. Apply
+   `supabase/migrations/20261211000100_enable_crm_authentication.sql`. This
+   removes the anonymous CRM policies and creates the invitation workflow.
+   Then apply
+   `supabase/migrations/20261216000100_preserve_invited_password_setup.sql`
+   so confirming an invitation does not mark its password as already set.
+4. Confirm exactly one organization named `Social House Learning` exists.
+   Create the first auth user in Supabase Dashboard > Authentication > Users,
+   then promote that account to the initial CRM administrator in the Supabase
+   SQL Editor. Replace the email below with that user's email:
+
+   ```sql
+   do $$
+   declare
+     target_organization_id uuid;
+     target_user_id uuid;
+   begin
+     select id into target_organization_id
+       from public.organizations
+       where name = 'Social House Learning';
+     select id into target_user_id
+       from auth.users
+       where lower(email) = lower('admin@example.com');
+
+     if target_organization_id is null or target_user_id is null then
+       raise exception 'Confirm the CRM organization and admin auth user first';
+     end if;
+
+     update public.profiles
+       set organization_id = target_organization_id, role = 'admin'
+       where id = target_user_id;
+
+     if not found then
+       raise exception 'The admin profile was not created';
+     end if;
+   end $$;
+   ```
+
+5. In Supabase Auth settings, disable public sign-ups and allow the app callback URL
+   (`http://localhost:3000/auth/callback` locally and the corresponding
+   production URL). Invitation links are generated by Supabase Auth and sent
+   directly through Resend's API; Supabase custom SMTP does not need to be
+   enabled. Invitation delivery requires both the server-only service-role key
+   and Resend configuration.
 6. Install and start the app:
 
    ```sh
@@ -47,8 +85,8 @@ organization named above; HRM tables and policies are not changed.
    npm run dev
    ```
 
-   Open `http://localhost:3000` (or the port selected by Next.js). The legacy
-   `/login` URL redirects to the dashboard.
+   Open `http://localhost:3000` (or the port selected by Next.js) and sign in
+   with the initial admin account.
 
 ## CRM modules
 
@@ -61,8 +99,9 @@ organization named above; HRM tables and policies are not changed.
 - Record detail views, activity histories, and company relationships.
 - Date-filtered lead, deal, and task reports, plus CSV exports of actual
   filtered records.
-- Public workspace settings for reporting currency; profile preferences and
-  role management are unavailable without sign-in.
+- Email/password sign-in, invitation-based membership, and password changes.
+- Workspace settings for reporting currency and administrator-only member
+  invitations.
 - Explicit configuration, loading, empty, and error states. The app creates no
   demo records or seed data.
 
@@ -71,8 +110,11 @@ organization named above; HRM tables and policies are not changed.
 Set `NEXT_PUBLIC_BASE_PATH=/crm` at build time to serve the app behind the
 gateway. Set `NEXT_PUBLIC_APP_ORIGIN` to the gateway's HTTPS origin for the
 CRM/HRM switcher. These variables are not used for authentication redirects.
-Configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in the
-CRM Vercel project.
+Configure `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and
+`NEXT_PUBLIC_APP_URL` in the CRM Vercel project. Keep the service-role and
+Resend keys server-only and add the production callback URL to Supabase Auth's
+allowed redirect URLs.
 
 ## Checks
 

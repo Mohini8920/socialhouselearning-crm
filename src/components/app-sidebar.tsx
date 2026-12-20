@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { signOut } from "@/app/auth/actions";
 import {
   Activity,
   BarChart3,
@@ -50,10 +51,12 @@ const navigation = [
 
 type AppSidebarProps = {
   organizationName: string;
+  userEmail: string;
 };
 
 export function AppSidebar({
   organizationName,
+  userEmail,
 }: AppSidebarProps) {
   const pathname = usePathname();
   const gatewayOrigin = process.env.NEXT_PUBLIC_APP_ORIGIN?.replace(/\/+$/, "");
@@ -145,9 +148,18 @@ export function AppSidebar({
       </nav>
 
       <div className="border-t border-[#eceef2] pt-4">
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-900">
-          Public CRM access is enabled. Anyone who can reach this site may view and change customer records.
+        <p className="truncate px-3 text-[11px] text-[#777d8a]" title={userEmail}>
+          {userEmail}
         </p>
+        {/* Sign out is a server action so the Supabase session cookie is cleared server-side. */}
+        <form action={signOut} className="mt-2">
+          <button
+            className="h-9 w-full rounded-lg px-3 text-left text-xs font-medium text-[#626775] transition hover:bg-[#f7f8fa] hover:text-[#282c36]"
+            type="submit"
+          >
+            Sign out
+          </button>
+        </form>
       </div>
     </aside>
   );

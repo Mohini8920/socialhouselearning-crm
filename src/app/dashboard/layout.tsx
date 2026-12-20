@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ConfigurationNotice } from "@/components/configuration-notice";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
@@ -27,6 +28,10 @@ async function CrmWorkspaceLayout({
   await connection();
   const context = await getCrmContext();
   if (!context.ok) {
+    if (context.code === "unauthenticated") {
+      // Route all unauthenticated dashboard requests through the email/password login page.
+      redirect("/login");
+    }
     console.error("CRM workspace unavailable:", context.error);
     return (
       <main className="mx-auto max-w-[900px] px-5 py-12 sm:px-8">
@@ -37,7 +42,10 @@ async function CrmWorkspaceLayout({
 
   return (
     <div className="flex min-h-screen bg-[#f7f8fa] max-md:flex-col">
-      <AppSidebar organizationName={context.organizationName} />
+      <AppSidebar
+        organizationName={context.organizationName}
+        userEmail={context.userEmail}
+      />
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );

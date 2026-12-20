@@ -12,6 +12,7 @@ export type SettingsActionState = {
 
 const currencySchema = z.union([z.enum(crmCurrencyCodes), z.literal("")]);
 
+// The database RPC re-checks manager/admin privileges rather than trusting this form.
 export async function saveOrganizationSettings(
   _previousState: SettingsActionState,
   formData: FormData,
@@ -31,7 +32,7 @@ export async function saveOrganizationSettings(
   });
   if (error) {
     console.error("Could not save CRM reporting currency:", error.message);
-    return { error: "Reporting currency was not saved. Check the CRM public-access migration." };
+    return { error: "Reporting currency was not saved. Check the CRM authentication migration and your workspace permissions." };
   }
 
   revalidatePath("/dashboard/settings");
