@@ -52,11 +52,11 @@ export function DashboardPanels({
               <span className="flex size-8 items-center justify-center rounded-lg bg-[#f0efff] text-[#514ed5]">
                 <BriefcaseBusiness size={16} />
               </span>
-              <h2 className="text-sm font-semibold text-[#30333e]">
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#30333e]">
                 Deal pipeline
               </h2>
             </div>
-            <p className="mt-2 text-xs text-[#858a97]">
+            <p className="mt-2 text-[13px] text-[#858a97]">
               Open opportunities by stage
             </p>
           </div>
@@ -115,11 +115,11 @@ export function DashboardPanels({
               <span className="flex size-8 items-center justify-center rounded-lg bg-[#edf5ff] text-[#3976c5]">
                 <Clock3 size={16} />
               </span>
-              <h2 className="text-sm font-semibold text-[#30333e]">
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#30333e]">
                 Recent activity
               </h2>
             </div>
-            <p className="mt-2 text-xs text-[#858a97]">
+            <p className="mt-2 text-[13px] text-[#858a97]">
               Latest CRM updates
             </p>
           </div>
@@ -148,15 +148,15 @@ export function DashboardPanels({
                   {activity.activity_type.slice(0, 1)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium capitalize text-[#424652]">
+                  <p className="truncate text-[13px] font-medium capitalize text-[#424652]">
                     {activity.subject || activity.activity_type}
                   </p>
-                  <p className="mt-1 text-[10px] capitalize text-[#8a8f9b]">
+                  <p className="mt-1 text-[11px] capitalize text-[#8a8f9b]">
                     {activity.activity_type}
                   </p>
                 </div>
                 <time
-                  className="shrink-0 pt-0.5 text-[10px] text-[#8a8f9b]"
+                  className="shrink-0 pt-0.5 text-[11px] text-[#8a8f9b]"
                   dateTime={activity.created_at}
                 >
                   {formatActivityDate(activity.created_at, dateFormat)}
@@ -170,18 +170,18 @@ export function DashboardPanels({
       <section className="rounded-xl border border-[#e8eaf0] bg-white p-5 sm:p-6 xl:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-sm font-semibold text-[#30333e]">
+            <h2 className="text-base font-semibold tracking-[-0.015em] text-[#30333e]">
               Lead conversion
             </h2>
-            <p className="mt-1 text-xs text-[#858a97]">
+            <p className="mt-1 text-[13px] text-[#858a97]">
               Converted leads compared with all leads in your CRM
             </p>
           </div>
           <div className="text-right">
-            <p className="text-2xl font-semibold tracking-tight text-[#272a34]">
+            <p className="text-3xl font-bold tracking-[-0.03em] text-[#272a34] tabular-nums">
               {conversionRate.toFixed(1)}%
             </p>
-            <p className="mt-1 text-[11px] text-[#858a97]">
+            <p className="mt-1 text-xs text-[#858a97]">
               {convertedLeads} of {leadCount} leads converted
             </p>
           </div>

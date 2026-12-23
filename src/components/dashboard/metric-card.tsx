@@ -26,8 +26,8 @@ export function MetricCard({
     <article className="rounded-xl border border-[#e8eaf0] bg-white p-4 shadow-[0_1px_2px_rgba(27,31,53,0.02)] sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[12px] font-medium text-[#777d8a]">{label}</p>
-          <p className="mt-3 text-[27px] font-semibold leading-none tracking-[-0.04em] text-[#272a34]">
+          <p className="text-[13px] font-medium text-[#777d8a]">{label}</p>
+          <p className="mt-3 text-[32px] font-bold leading-none tracking-[-0.04em] text-[#272a34] tabular-nums sm:text-[34px]">
             {value}
           </p>
         </div>
@@ -35,7 +35,7 @@ export function MetricCard({
           <Icon size={18} strokeWidth={1.8} />
         </span>
       </div>
-      <p className="mt-3 text-[11px] text-[#8b909b]">{caption}</p>
+      <p className="mt-3.5 text-xs text-[#8b909b]">{caption}</p>
     </article>
   );
 }

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   color-scheme: light;
   --background: #f7f8fa;
@@ -7,6 +9,21 @@
   --muted: #757b89;
   --border: #e8eaf0;
   --brand: #4845d2;
+  --card-bg: #ffffff;
+  --chart-grid: #eef0f4;
+  --chart-tick: #7a808d;
+}
+
+html.dark {
+  color-scheme: dark;
+  --background: #0f1117;
+  --foreground: #eef0f6;
+  --muted: #9aa1b2;
+  --border: #272c3a;
+  --brand: #6e6bf0;
+  --card-bg: #171a23;
+  --chart-grid: #252a38;
+  --chart-tick: #9aa1b2;
 }
 
 @theme inline {
@@ -25,7 +42,20 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 button,
@@ -36,4 +66,165 @@ input {
 ::selection {
   background: #e7e6ff;
   color: #24218e;
+}
+
+html.dark ::selection {
+  background: #36338d;
+  color: #f3f2ff;
+}
+
+/* Dark theme overrides for CRM surfaces, borders, and typography */
+html.dark .bg-\[\#f7f8fa\] {
+  background-color: #0f1117;
+}
+
+html.dark .bg-white {
+  background-color: #171a23;
+}
+
+html.dark .bg-\[\#fafbfc\],
+html.dark .bg-\[\#fafaff\],
+html.dark .bg-\[\#fcfcfe\],
+html.dark .bg-\[\#f6f7fa\],
+html.dark .bg-\[\#f5f6fa\] {
+  background-color: #1d212d;
+}
+
+html.dark .bg-\[\#f1f2f5\],
+html.dark .bg-\[\#f2f3f6\],
+html.dark .bg-\[\#f0f1f4\],
+html.dark .bg-\[\#eceef2\],
+html.dark .bg-\[\#e6e8ed\] {
+  background-color: #232837;
+}
+
+html.dark .bg-\[\#f0efff\],
+html.dark .bg-\[\#eeedff\],
+html.dark .bg-\[\#f2f1ff\] {
+  background-color: #252452;
+}
+
+html.dark .bg-\[\#edf5ff\] {
+  background-color: #18283d;
+}
+
+html.dark .bg-\[\#eaf7f0\] {
+  background-color: #142c24;
+}
+
+html.dark .bg-\[\#fff5e7\] {
+  background-color: #2f2314;
+}
+
+html.dark .bg-amber-50 {
+  background-color: #2b2212;
+}
+
+html.dark .text-amber-900 {
+  color: #f6d491;
+}
+
+html.dark .bg-red-50 {
+  background-color: #2f171b;
+}
+
+html.dark .border-red-200,
+html.dark .border-red-300 {
+  border-color: #5d2830;
+}
+
+html.dark .text-red-900,
+html.dark .text-red-800,
+html.dark .text-red-700 {
+  color: #fca5a5;
+}
+
+html.dark .border-\[\#e8eaf0\],
+html.dark .border-\[\#eceef2\],
+html.dark .border-\[\#e4e6ec\],
+html.dark .border-\[\#ececf5\],
+html.dark .border-\[\#e6e8ed\] {
+  border-color: #272c3a;
+}
+
+html.dark .divide-\[\#f0f1f4\] > :not(:last-child) {
+  border-color: #242936;
+}
+
+html.dark .text-\[\#20232b\],
+html.dark .text-\[\#252833\],
+html.dark .text-\[\#272a34\],
+html.dark .text-\[\#282c36\],
+html.dark .text-\[\#30333e\],
+html.dark .text-\[\#343744\],
+html.dark .text-\[\#373b47\],
+html.dark .text-\[\#3d414c\],
+html.dark .text-\[\#3e424e\],
+html.dark .text-\[\#404452\],
+html.dark .text-\[\#424652\],
+html.dark .text-\[\#454a56\] {
+  color: #edf0f7;
+}
+
+html.dark .text-\[\#505562\],
+html.dark .text-\[\#535967\],
+html.dark .text-\[\#555b68\],
+html.dark .text-\[\#59606e\],
+html.dark .text-\[\#5a606e\],
+html.dark .text-\[\#5c6270\],
+html.dark .text-\[\#626775\],
+html.dark .text-\[\#636876\],
+html.dark .text-\[\#666c79\],
+html.dark .text-\[\#6a707e\],
+html.dark .text-\[\#6d7382\],
+html.dark .text-\[\#6e7482\] {
+  color: #b7becd;
+}
+
+html.dark .text-\[\#747a87\],
+html.dark .text-\[\#757b89\],
+html.dark .text-\[\#777d8a\],
+html.dark .text-\[\#7a808d\],
+html.dark .text-\[\#7b808d\],
+html.dark .text-\[\#828795\],
+html.dark .text-\[\#858a97\],
+html.dark .text-\[\#898e9a\],
+html.dark .text-\[\#8a8f9b\],
+html.dark .text-\[\#8b909b\],
+html.dark .text-\[\#9297a3\],
+html.dark .text-\[\#9a9eaa\] {
+  color: #8c93a6;
+}
+
+html.dark .text-\[\#4845d2\],
+html.dark .text-\[\#514ed5\] {
+  color: #9e9cff;
+}
+
+html.dark .text-\[\#0072b2\],
+html.dark .text-\[\#3976c5\] {
+  color: #6cb8ff;
+}
+
+html.dark .text-\[\#007a59\],
+html.dark .text-\[\#25865a\],
+html.dark .text-\[\#1f6e49\] {
+  color: #5fd6a4;
+}
+
+html.dark .text-\[\#b85000\],
+html.dark .text-\[\#bd761e\] {
+  color: #f6b26b;
+}
+
+html.dark .hover\:bg-\[\#f7f8fa\]:hover,
+html.dark .hover\:bg-\[\#fafbfc\]:hover,
+html.dark .hover\:bg-\[\#fcfcfe\]:hover {
+  background-color: #202533;
+}
+
+html.dark .hover\:text-\[\#252833\]:hover,
+html.dark .hover\:text-\[\#282c36\]:hover,
+html.dark .hover\:text-\[\#30333e\]:hover {
+  color: #ffffff;
 }

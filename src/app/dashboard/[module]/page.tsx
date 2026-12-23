@@ -14,6 +14,15 @@ import {
   deleteCrmRecord,
   updateCrmRecord,
 } from "@/app/dashboard/records/actions";
+import { ActivityAnalyticsSection } from "@/components/activities/ActivityAnalyticsSection";
+import { ActivityFilters } from "@/components/activities/ActivityFilters";
+import { ActivityViewToggle } from "@/components/activities/ActivityViewToggle";
+import {
+  buildActivityUrlParams,
+  parseActivityFilterState,
+  type ActivityFilterState,
+  type ActivityOwnerOption,
+} from "@/lib/crm/activity-analytics";
 import {
   crmModules,
   getModulePath,
@@ -31,6 +40,13 @@ type SearchParams = {
   q?: string;
   status?: string;
   page?: string;
+  range?: string;
+  from?: string;
+  to?: string;
+  type?: string | string[];
+  owner?: string;
+  groupBy?: string;
+  view?: string;
 };
 
 const pageSize = 20;
@@ -131,11 +147,22 @@ function formatCell(value: unknown, key: string, dateFormat?: string) {
   return text.replaceAll("_", " ");
 }
 
-function buildPageHref(moduleKey: ModuleKey, page: number, q: string, status: string) {
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (status) params.set("status", status);
-  if (page > 1) params.set("page", String(page));
+function buildPageHref(
+  moduleKey: ModuleKey,
+  page: number,
+  q: string,
+  status: string,
+  activityFilters?: ActivityFilterState,
+) {
+  const params =
+    moduleKey === "activities" && activityFilters
+      ? buildActivityUrlParams(activityFilters, { page })
+      : new URLSearchParams();
+  if (moduleKey !== "activities") {
+    if (q) params.set("q", q);
+    if (status) params.set("status", status);
+    if (page > 1) params.set("page", String(page));
+  }
   const query = params.toString();
   return `/dashboard/${getModulePath(moduleKey)}${query ? `?${query}` : ""}`;
 }
@@ -180,10 +207,16 @@ async function CrmModuleContent({
   const dateFormat = readDateFormat(null);
 
   const paramsData = await searchParams;
-  const search = (paramsData.q ?? "")
-    .trim()
-    .slice(0, 120)
-    .replace(/[,%_*()]/g, "");
+  const isActivities = moduleKey === "activities";
+  const activityFilters = isActivities
+    ? parseActivityFilterState(paramsData)
+    : null;
+  const search = activityFilters
+    ? activityFilters.q
+    : (paramsData.q ?? "")
+        .trim()
+        .slice(0, 120)
+        .replace(/[,%_*()]/g, "");
   const requestedStatus = paramsData.status ?? "";
   const status =
     definition.filterOptions?.some((option) => option.value === requestedStatus)
@@ -202,7 +235,7 @@ async function CrmModuleContent({
     .from(moduleKey)
     .select("*", { count: "exact" })
     .eq("organization_id", organizationId)
-    .order("created_at", { ascending: false });
+    .order(isActivities ? "occurred_at" : "created_at", { ascending: false });
   if (search) {
     query = query.or(
       definition.searchColumns
@@ -213,15 +246,42 @@ async function CrmModuleContent({
   if (status && definition.filterField) {
     query = query.eq(definition.filterField, status);
   }
-  const [{ data, error, count }, { choices, error: choicesError }] =
-    await Promise.all([
-      query.range(queryStart, queryStart + pageSize - 1),
-      loadChoices(supabase, moduleKey, organizationId),
-    ]);
+  if (activityFilters) {
+    if (activityFilters.from) {
+      query = query.gte("occurred_at", `${activityFilters.from}T00:00:00.000Z`);
+    }
+    if (activityFilters.to) {
+      const exclusiveEnd = new Date(`${activityFilters.to}T00:00:00.000Z`);
+      exclusiveEnd.setUTCDate(exclusiveEnd.getUTCDate() + 1);
+      query = query.lt("occurred_at", exclusiveEnd.toISOString());
+    }
+    if (activityFilters.types.length > 0) {
+      query = query.in("activity_type", activityFilters.types);
+    }
+    if (activityFilters.owner === "unassigned") {
+      query = query.is("actor_id", null);
+    } else if (activityFilters.owner) {
+      query = query.eq("actor_id", activityFilters.owner);
+    }
+  }
+  const [
+    { data, error, count },
+    { choices, error: choicesError },
+    ownersResult,
+  ] = await Promise.all([
+    query.range(queryStart, queryStart + pageSize - 1),
+    loadChoices(supabase, moduleKey, organizationId),
+    isActivities
+      ? supabase.rpc("crm_activity_owners")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
 
-  if (error || choicesError) {
+  if (error || choicesError || ownersResult.error) {
     if (error) console.error(`Could not load CRM ${moduleKey}:`, error.message);
     if (choicesError) console.error(`Could not load CRM ${moduleKey} options.`);
+    if (ownersResult.error) {
+      console.error("Could not load CRM activity owners:", ownersResult.error.message);
+    }
     return (
       <main className="mx-auto max-w-[1440px] px-5 py-9 sm:px-8">
         <DashboardError />
@@ -229,14 +289,34 @@ async function CrmModuleContent({
     );
   }
 
+  const owners = (ownersResult.data ?? []) as ActivityOwnerOption[];
+  const ownerNameMap = new Map(owners.map((item) => [item.id, item.full_name]));
   const records = data ?? [];
   const totalCount = count ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   if (currentPage > totalPages) {
-    redirect(buildPageHref(moduleKey, totalPages, search, status));
+    redirect(
+      buildPageHref(
+        moduleKey,
+        totalPages,
+        search,
+        status,
+        activityFilters ?? undefined,
+      ),
+    );
   }
   const createAction = createCrmRecord.bind(null, moduleKey);
   const deleteAction = deleteCrmRecord.bind(null, moduleKey);
+  const hasActivityFilters = Boolean(
+    activityFilters &&
+      (activityFilters.q ||
+        activityFilters.range !== "all" ||
+        activityFilters.from ||
+        activityFilters.to ||
+        activityFilters.types.length > 0 ||
+        activityFilters.owner),
+  );
+  const hasAnyFilter = isActivities ? hasActivityFilters : Boolean(search || status);
 
   return (
     <main className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 sm:py-9">
@@ -248,83 +328,100 @@ async function CrmModuleContent({
       </Link>
       <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-[#828795]">CRM / {definition.title}</p>
-          <h1 className="mt-2 text-[26px] font-semibold tracking-[-0.04em] text-[#252833]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#828795]">
+            CRM / {definition.title}
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-[-0.035em] text-[#252833] sm:text-[34px]">
             {definition.title}
           </h1>
-          <p className="mt-1 text-sm text-[#7b808d]">{definition.description}</p>
+          <p className="mt-1.5 text-[15px] text-[#7b808d]">{definition.description}</p>
         </div>
-        <details className="group relative">
-          <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg bg-[#4845d2] px-4 text-sm font-semibold text-white transition hover:bg-[#3936b9] [&::-webkit-details-marker]:hidden">
-            <Plus size={16} /> Add {definition.singular}
-          </summary>
-          <div className="absolute right-0 z-10 mt-2 max-h-[75vh] w-[min(580px,calc(100vw-2.5rem))] overflow-auto rounded-xl border border-[#e8eaf0] bg-white p-5 shadow-xl sm:p-6">
-            <h2 className="mb-4 text-base font-semibold text-[#30333e]">
-              Create {definition.singular}
-            </h2>
-            <RecordForm
-              action={createAction}
-              choices={choices}
-              definition={definition}
-              submitLabel={`Create ${definition.singular}`}
-            />
-          </div>
-        </details>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {activityFilters && <ActivityViewToggle filters={activityFilters} />}
+          <details className="group relative">
+            <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg bg-[#4845d2] px-4 text-sm font-semibold text-white transition hover:bg-[#3936b9] [&::-webkit-details-marker]:hidden">
+              <Plus size={16} /> Add {definition.singular}
+            </summary>
+            <div className="absolute right-0 z-10 mt-2 max-h-[75vh] w-[min(580px,calc(100vw-2.5rem))] overflow-auto rounded-xl border border-[#e8eaf0] bg-white p-5 shadow-xl sm:p-6">
+              <h2 className="mb-4 text-base font-semibold text-[#30333e]">
+                Create {definition.singular}
+              </h2>
+              <RecordForm
+                action={createAction}
+                choices={choices}
+                definition={definition}
+                submitLabel={`Create ${definition.singular}`}
+              />
+            </div>
+          </details>
+        </div>
       </header>
 
+      {activityFilters?.view === "charts" && (
+        <ActivityAnalyticsSection filters={activityFilters} />
+      )}
+
       <section className="mt-6 overflow-hidden rounded-xl border border-[#e8eaf0] bg-white">
-        <form className="flex flex-wrap items-center gap-2 border-b border-[#eceef2] p-4" method="get">
-          <label className="relative min-w-[220px] flex-1">
-            <Search
-              aria-hidden="true"
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9297a3]"
-              size={16}
-            />
-            <span className="sr-only">Search {definition.title.toLowerCase()}</span>
-            <input
-              className="h-9 w-full rounded-lg border border-[#e4e6ec] pl-9 pr-3 text-sm outline-none transition focus:border-[#7774e5] focus:ring-4 focus:ring-[#4845d2]/10"
-              defaultValue={search}
-              maxLength={120}
-              name="q"
-              placeholder={`Search ${definition.title.toLowerCase()}...`}
-              type="search"
-            />
-          </label>
-          {definition.filterOptions && (
-            <label>
-              <span className="sr-only">Filter by status</span>
-              <select
-                className="h-9 min-w-[140px] rounded-lg border border-[#e4e6ec] bg-white px-3 text-sm text-[#535967] outline-none focus:border-[#7774e5]"
-                defaultValue={status}
-                name="status"
-              >
-                <option value="">All statuses</option>
-                {definition.filterOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+        {activityFilters ? (
+          <ActivityFilters
+            initialFilters={activityFilters}
+            owners={owners}
+            totalCount={totalCount}
+          />
+        ) : (
+          <form className="flex flex-wrap items-center gap-2 border-b border-[#eceef2] p-4" method="get">
+            <label className="relative min-w-[220px] flex-1">
+              <Search
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9297a3]"
+                size={16}
+              />
+              <span className="sr-only">Search {definition.title.toLowerCase()}</span>
+              <input
+                className="h-9 w-full rounded-lg border border-[#e4e6ec] pl-9 pr-3 text-sm outline-none transition focus:border-[#7774e5] focus:ring-4 focus:ring-[#4845d2]/10"
+                defaultValue={search}
+                maxLength={120}
+                name="q"
+                placeholder={`Search ${definition.title.toLowerCase()}...`}
+                type="search"
+              />
             </label>
-          )}
-          <button
-            className="h-9 rounded-lg border border-[#e4e6ec] px-3 text-sm font-medium text-[#555b68] transition hover:bg-[#f7f8fa]"
-            type="submit"
-          >
-            Apply
-          </button>
-          {(search || status) && (
-            <Link
-              className="px-2 py-2 text-xs font-medium text-[#777d8a] hover:text-[#4845d2]"
-              href={`/dashboard/${getModulePath(moduleKey)}`}
+            {definition.filterOptions && (
+              <label>
+                <span className="sr-only">Filter by status</span>
+                <select
+                  className="h-9 min-w-[140px] rounded-lg border border-[#e4e6ec] bg-white px-3 text-sm text-[#535967] outline-none focus:border-[#7774e5]"
+                  defaultValue={status}
+                  name="status"
+                >
+                  <option value="">All statuses</option>
+                  {definition.filterOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              className="h-9 rounded-lg border border-[#e4e6ec] px-3 text-sm font-medium text-[#555b68] transition hover:bg-[#f7f8fa]"
+              type="submit"
             >
-              Clear
-            </Link>
-          )}
-          <p className="ml-auto text-xs text-[#858a97]">
-            {totalCount.toLocaleString()} {totalCount === 1 ? "record" : "records"}
-          </p>
-        </form>
+              Apply
+            </button>
+            {(search || status) && (
+              <Link
+                className="px-2 py-2 text-xs font-medium text-[#777d8a] hover:text-[#4845d2]"
+                href={`/dashboard/${getModulePath(moduleKey)}`}
+              >
+                Clear
+              </Link>
+            )}
+            <p className="ml-auto text-xs text-[#858a97]">
+              {totalCount.toLocaleString()} {totalCount === 1 ? "record" : "records"}
+            </p>
+          </form>
+        )}
 
         {records.length === 0 ? (
           <div className="flex min-h-64 flex-col items-center justify-center px-5 py-12 text-center">
@@ -332,13 +429,13 @@ async function CrmModuleContent({
               <Search size={19} />
             </span>
             <h2 className="mt-4 text-sm font-semibold text-[#3d414c]">
-              {search || status
+              {hasAnyFilter
                 ? `No ${definition.title.toLowerCase()} match those filters`
                 : `No ${definition.title.toLowerCase()} found`}
             </h2>
             <p className="mt-1 max-w-sm text-xs leading-5 text-[#858a97]">
-              {search || status
-                ? "Try changing the search or status filter."
+              {hasAnyFilter
+                ? "Try changing the search or filter criteria."
                 : `Create your first ${definition.singular} to get started.`}
             </p>
           </div>
@@ -349,15 +446,23 @@ async function CrmModuleContent({
                 <tr className="border-b border-[#eceef2] bg-[#fafbfc]">
                   {definition.columns.map((column) => (
                     <th
-                      className="px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#858a97]"
+                      className="px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-[#858a97]"
                       key={column.key}
                       scope="col"
                     >
                       {column.label}
                     </th>
                   ))}
+                  {isActivities && (
+                    <th
+                      className="px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-[#858a97]"
+                      scope="col"
+                    >
+                      Owner
+                    </th>
+                  )}
                   <th
-                    className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-[0.1em] text-[#858a97]"
+                    className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.09em] text-[#858a97]"
                     scope="col"
                   >
                     Actions
@@ -369,7 +474,7 @@ async function CrmModuleContent({
                   <tr className="align-top transition hover:bg-[#fcfcfe]" key={record.id}>
                     {definition.columns.map((column) => {
                       return (
-                      <td className="max-w-[260px] px-4 py-3.5 text-xs text-[#535967]" key={column.key}>
+                      <td className="max-w-[260px] px-4 py-3.5 text-[13.5px] text-[#535967]" key={column.key}>
                         {column.key === "status" ? (
                           moduleKey === "follow_ups" ? (
                             <FollowUpStatus
@@ -399,6 +504,14 @@ async function CrmModuleContent({
                       </td>
                     );
                     })}
+                    {isActivities && (
+                      <td className="max-w-[180px] px-4 py-3.5 text-[13.5px] text-[#535967]">
+                        {typeof record.actor_id === "string" &&
+                        ownerNameMap.has(record.actor_id)
+                          ? ownerNameMap.get(record.actor_id)
+                          : "Unassigned"}
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-right">
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         {moduleKey === "leads" && (
@@ -454,7 +567,13 @@ async function CrmModuleContent({
                     ? "pointer-events-none border-[#eceef2] text-[#b4b8c1]"
                     : "border-[#e4e6ec] text-[#555b68] hover:bg-[#f7f8fa]"
                 }`}
-                href={buildPageHref(moduleKey, currentPage - 1, search, status)}
+                href={buildPageHref(
+                  moduleKey,
+                  currentPage - 1,
+                  search,
+                  status,
+                  activityFilters ?? undefined,
+                )}
               >
                 <ArrowLeft size={13} /> Previous
               </Link>
@@ -465,7 +584,13 @@ async function CrmModuleContent({
                     ? "pointer-events-none border-[#eceef2] text-[#b4b8c1]"
                     : "border-[#e4e6ec] text-[#555b68] hover:bg-[#f7f8fa]"
                 }`}
-                href={buildPageHref(moduleKey, currentPage + 1, search, status)}
+                href={buildPageHref(
+                  moduleKey,
+                  currentPage + 1,
+                  search,
+                  status,
+                  activityFilters ?? undefined,
+                )}
               >
                 Next <ArrowRight size={13} />
               </Link>

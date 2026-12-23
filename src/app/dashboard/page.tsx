@@ -9,6 +9,8 @@ import {
   UsersRound,
 } from "lucide-react";
 import { connection } from "next/server";
+import { ActivityAnalyticsSection } from "@/components/activities/ActivityAnalyticsSection";
+import { ActivityViewToggle } from "@/components/activities/ActivityViewToggle";
 import { ConfigurationNotice } from "@/components/configuration-notice";
 import {
   DashboardPanels,
@@ -17,6 +19,7 @@ import {
 } from "@/components/dashboard/dashboard-panels";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import { parseActivityFilterState } from "@/lib/crm/activity-analytics";
 import { formatCrmValue } from "@/lib/crm/currency";
 import { readDateFormat } from "@/lib/crm/preferences";
 import { getCrmContext } from "@/lib/crm/context";
@@ -149,43 +152,78 @@ async function loadDashboardData(): Promise<DashboardData | null> {
   };
 }
 
-export default async function DashboardPage() {
+type DashboardSearchParams = {
+  view?: string;
+  groupBy?: string;
+  range?: string;
+  from?: string;
+  to?: string;
+  type?: string | string[];
+  owner?: string;
+  q?: string;
+};
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<DashboardSearchParams>;
+}) {
   await connection();
 
   return (
     <Suspense fallback={<DashboardLoading />}>
-      <DashboardContent />
+      <DashboardContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function DashboardContent() {
+async function DashboardContent({
+  searchParams,
+}: {
+  searchParams: Promise<DashboardSearchParams>;
+}) {
   await connection();
   if (!hasSupabaseConfig()) {
     return <ConfigurationNotice />;
   }
 
+  const paramsData = await searchParams;
+  const dashboardFilters = parseActivityFilterState(paramsData);
   const data = await loadDashboardData();
 
   return (
     <main className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 sm:py-9">
       <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-[#828795]">Workspace / Overview</p>
-          <h1 className="mt-2 text-[26px] font-semibold tracking-[-0.04em] text-[#252833]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#828795]">
+            Workspace / Overview
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-[-0.035em] text-[#252833] sm:text-[34px]">
             Dashboard
           </h1>
-          <p className="mt-1 text-sm text-[#7b808d]">
+          <p className="mt-1.5 text-[15px] text-[#7b808d]">
             A live overview of your customer relationships.
           </p>
         </div>
-        <p className="rounded-lg border border-[#e8eaf0] bg-white px-3 py-2 text-xs text-[#747a87]">
-          Data from your connected CRM workspace
-        </p>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <ActivityViewToggle
+            basePath="/dashboard"
+            filters={dashboardFilters}
+            listLabel="Overview"
+          />
+          <p className="rounded-lg border border-[#e8eaf0] bg-white px-3 py-2 text-xs text-[#747a87]">
+            Data from your connected CRM workspace
+          </p>
+        </div>
       </header>
 
       {!data ? (
         <DashboardError />
+      ) : dashboardFilters.view === "charts" ? (
+        <ActivityAnalyticsSection
+          basePath="/dashboard"
+          filters={dashboardFilters}
+        />
       ) : (
         <>
           <section aria-label="CRM metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">

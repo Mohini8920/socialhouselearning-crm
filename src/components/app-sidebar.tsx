@@ -17,6 +17,7 @@ import {
   UsersRound,
   Workflow,
 } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const navigation = [
   {
@@ -70,14 +71,18 @@ export function AppSidebar({
           SH
         </span>
         <span className="min-w-0">
-          <span className="block text-[15px] font-semibold tracking-tight text-[#252833]">
+          <span className="block text-base font-bold tracking-[-0.02em] text-[#252833]">
             SHL Management
           </span>
-          <span className="mt-0.5 block truncate text-[11px] text-[#858a97]">
+          <span className="mt-0.5 block truncate text-xs text-[#858a97]">
             CRM / Social House Learning
           </span>
         </span>
       </Link>
+
+      <div className="mt-5">
+        <ThemeToggle fullWidth />
+      </div>
 
       {gatewayEnabled && (
         <div className="mt-5 rounded-xl border border-[#ececf5] p-2">
@@ -93,7 +98,7 @@ export function AppSidebar({
         </div>
       )}
 
-      <div className="mt-8 rounded-xl border border-[#ececf5] bg-[#fafaff] px-3 py-2.5">
+      <div className="mt-5 rounded-xl border border-[#ececf5] bg-[#fafaff] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#eeedff] text-[#4845d2]">
@@ -115,7 +120,7 @@ export function AppSidebar({
       <nav aria-label="Main navigation" className="mt-7 flex-1 space-y-6">
         {navigation.map((group) => (
           <div key={group.label}>
-            <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#9a9eaa]">
+            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9a9eaa]">
               {group.label}
             </p>
             <ul className="space-y-1">
@@ -129,10 +134,10 @@ export function AppSidebar({
                   <li key={href}>
                     <Link
                       aria-current={active ? "page" : undefined}
-                      className={`flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition ${
+                      className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${
                         active
                           ? "bg-[#f0efff] font-semibold text-[#4845d2]"
-                          : "text-[#626775] hover:bg-[#f7f8fa] hover:text-[#282c36]"
+                          : "font-medium text-[#626775] hover:bg-[#f7f8fa] hover:text-[#282c36]"
                       }`}
                       href={href}
                     >
