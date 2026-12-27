@@ -40,6 +40,8 @@ type SearchParams = {
   q?: string;
   status?: string;
   page?: string;
+  sort?: string;
+  industry?: string;
   range?: string;
   from?: string;
   to?: string;
@@ -153,16 +155,29 @@ function buildPageHref(
   q: string,
   status: string,
   activityFilters?: ActivityFilterState,
+  sort = "newest",
+  industry = "",
 ) {
   const params =
     moduleKey === "activities" && activityFilters
       ? buildActivityUrlParams(activityFilters, { page })
       : new URLSearchParams();
+
   if (moduleKey !== "activities") {
     if (q) params.set("q", q);
     if (status) params.set("status", status);
+
+    if (moduleKey === "companies" && industry) {
+      params.set("industry", industry);
+    }
+
+    if (moduleKey === "companies" && sort !== "newest") {
+      params.set("sort", sort);
+    }
+
     if (page > 1) params.set("page", String(page));
   }
+
   const query = params.toString();
   return `/dashboard/${getModulePath(moduleKey)}${query ? `?${query}` : ""}`;
 }
@@ -222,6 +237,16 @@ async function CrmModuleContent({
     definition.filterOptions?.some((option) => option.value === requestedStatus)
       ? requestedStatus
       : "";
+    const requestedSort = paramsData.sort ?? "newest";
+  const sortOptions = ["newest", "oldest", "name_asc", "name_desc"];
+
+  const sort =
+    moduleKey === "companies" && sortOptions.includes(requestedSort)
+      ? requestedSort
+      : "newest";
+
+  const requestedIndustry = (paramsData.industry ?? "").trim().slice(0, 100);
+  const industry = moduleKey === "companies" ? requestedIndustry : "";
   const requestedPage = Number.parseInt(paramsData.page ?? "1", 10);
   const currentPage =
     Number.isSafeInteger(requestedPage) &&
@@ -231,11 +256,31 @@ async function CrmModuleContent({
       : 1;
   const queryStart = (currentPage - 1) * pageSize;
 
-  let query = supabase
+   let query = supabase
     .from(moduleKey)
     .select("*", { count: "exact" })
-    .eq("organization_id", organizationId)
-    .order(isActivities ? "occurred_at" : "created_at", { ascending: false });
+    .eq("organization_id", organizationId);
+
+  if (moduleKey === "companies") {
+    switch (sort) {
+      case "oldest":
+        query = query.order("created_at", { ascending: true });
+        break;
+      case "name_asc":
+        query = query.order("name", { ascending: true });
+        break;
+      case "name_desc":
+        query = query.order("name", { ascending: false });
+        break;
+      default:
+        query = query.order("created_at", { ascending: false });
+    }
+  } else {
+    query = query.order(
+      isActivities ? "occurred_at" : "created_at",
+      { ascending: false },
+    );
+  }
   if (search) {
     query = query.or(
       definition.searchColumns
@@ -245,6 +290,9 @@ async function CrmModuleContent({
   }
   if (status && definition.filterField) {
     query = query.eq(definition.filterField, status);
+  }
+  if (industry) {
+    query = query.eq("industry", industry);
   }
   if (activityFilters) {
     if (activityFilters.from) {
@@ -264,18 +312,26 @@ async function CrmModuleContent({
       query = query.eq("actor_id", activityFilters.owner);
     }
   }
-  const [
+    const [
     { data, error, count },
     { choices, error: choicesError },
     ownersResult,
+    { data: industryRows, error: industryError },
   ] = await Promise.all([
     query.range(queryStart, queryStart + pageSize - 1),
     loadChoices(supabase, moduleKey, organizationId),
     isActivities
       ? supabase.rpc("crm_activity_owners")
       : Promise.resolve({ data: [], error: null }),
+    moduleKey === "companies"
+      ? supabase
+          .from("companies")
+          .select("industry")
+          .eq("organization_id", organizationId)
+          .not("industry", "is", null)
+          .order("industry")
+      : Promise.resolve({ data: [], error: null }),
   ]);
-
   if (error || choicesError || ownersResult.error) {
     if (error) console.error(`Could not load CRM ${moduleKey}:`, error.message);
     if (choicesError) console.error(`Could not load CRM ${moduleKey} options.`);
@@ -292,6 +348,22 @@ async function CrmModuleContent({
   const owners = (ownersResult.data ?? []) as ActivityOwnerOption[];
   const ownerNameMap = new Map(owners.map((item) => [item.id, item.full_name]));
   const records = data ?? [];
+
+  if (industryError) {
+    console.error("Could not load company industries:", industryError.message);
+  }
+
+  const industryOptions = [
+    ...new Set(
+      (industryRows ?? [])
+        .map((row) => row.industry)
+        .filter(
+          (value): value is string =>
+            typeof value === "string" && value.trim() !== "",
+        )
+        .map((value) => value.trim()),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
   const totalCount = count ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   if (currentPage > totalPages) {
@@ -302,6 +374,8 @@ async function CrmModuleContent({
         search,
         status,
         activityFilters ?? undefined,
+        sort,
+        industry,
       ),
     );
   }
@@ -316,7 +390,13 @@ async function CrmModuleContent({
         activityFilters.types.length > 0 ||
         activityFilters.owner),
   );
-  const hasAnyFilter = isActivities ? hasActivityFilters : Boolean(search || status);
+  const hasAnyFilter = isActivities
+  ? hasActivityFilters
+  : Boolean(
+      search ||
+        status ||
+        (moduleKey === "companies" && (industry || sort !== "newest")),
+    );
 
   return (
     <main className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 sm:py-9">
@@ -403,13 +483,49 @@ async function CrmModuleContent({
                 </select>
               </label>
             )}
+            {moduleKey === "companies" && (
+              <>
+                <label>
+                  <span className="sr-only">Filter by industry</span>
+                  <select
+                    className="h-9 min-w-[140px] rounded-lg border border-[#e4e6ec] bg-white px-3 text-sm text-[#535967] outline-none focus:border-[#7774e5]"
+                    defaultValue={industry}
+                    name="industry"
+                  >
+                    <option value="">All industries</option>
+                    {industryOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  <span className="sr-only">Sort companies</span>
+                  <select
+                    className="h-9 min-w-[150px] rounded-lg border border-[#e4e6ec] bg-white px-3 text-sm text-[#535967] outline-none focus:border-[#7774e5]"
+                    defaultValue={sort}
+                    name="sort"
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="name_asc">Name A–Z</option>
+                    <option value="name_desc">Name Z–A</option>
+                  </select>
+                </label>
+              </>
+            )}
             <button
               className="h-9 rounded-lg border border-[#e4e6ec] px-3 text-sm font-medium text-[#555b68] transition hover:bg-[#f7f8fa]"
               type="submit"
             >
               Apply
             </button>
-            {(search || status) && (
+            {(search ||
+              status ||
+              industry ||
+              (moduleKey === "companies" && sort !== "newest")) && (
               <Link
                 className="px-2 py-2 text-xs font-medium text-[#777d8a] hover:text-[#4845d2]"
                 href={`/dashboard/${getModulePath(moduleKey)}`}
@@ -435,7 +551,7 @@ async function CrmModuleContent({
             </h2>
             <p className="mt-1 max-w-sm text-xs leading-5 text-[#858a97]">
               {hasAnyFilter
-                ? "Try changing the search or filter criteria."
+                ? "Try changing the search, status, industry, or sort options."
                 : `Create your first ${definition.singular} to get started.`}
             </p>
           </div>
@@ -573,6 +689,8 @@ async function CrmModuleContent({
                   search,
                   status,
                   activityFilters ?? undefined,
+                  sort,
+                  industry,
                 )}
               >
                 <ArrowLeft size={13} /> Previous
@@ -590,6 +708,8 @@ async function CrmModuleContent({
                   search,
                   status,
                   activityFilters ?? undefined,
+                  sort,
+                  industry,
                 )}
               >
                 Next <ArrowRight size={13} />
