@@ -9,22 +9,30 @@ export async function GET(request: NextRequest) {
   const emailType = request.nextUrl.searchParams.get("type");
   const tokenType =
     emailType === "invite" || emailType === "magiclink" ? emailType : null;
+
+  // Email security scanners follow GET links. Keep one-time invite tokens unused
+  // until the recipient explicitly confirms them on the interstitial page.
+  if (tokenHash && tokenType) {
+    const confirmationUrl = new URL(`${basePath}/auth/confirm`, request.url);
+    confirmationUrl.searchParams.set("token_hash", tokenHash);
+    confirmationUrl.searchParams.set("type", tokenType);
+    confirmationUrl.searchParams.set(
+      "next",
+      request.nextUrl.searchParams.get("next") === "/set-password"
+        ? "/set-password"
+        : "/dashboard",
+    );
+    return NextResponse.redirect(confirmationUrl);
+  }
+
   const supabase = await createClient();
-  if ((!code && !(tokenHash && tokenType)) || !supabase) {
+  if (!code || !supabase) {
     return NextResponse.redirect(
       new URL(`${basePath}/login?invite=invalid`, request.url),
     );
   }
 
-  const verification =
-    tokenHash && tokenType
-      ? await supabase.auth.verifyOtp({
-          type: tokenType,
-          token_hash: tokenHash,
-        })
-      : code
-        ? await supabase.auth.exchangeCodeForSession(code)
-        : null;
+  const verification = await supabase.auth.exchangeCodeForSession(code);
   if (!verification) {
     return NextResponse.redirect(
       new URL(`${basePath}/login?invite=invalid`, request.url),

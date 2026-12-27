@@ -52,7 +52,7 @@ export async function sendCrmInvitationEmail(
           "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#252833\">",
           "<h1 style=\"font-size:22px\">You’re invited to Social House Learning CRM</h1>",
           "<p>An administrator has invited you to join the CRM workspace.</p>",
-          `<p><a href="${safeLink}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#4845d2;color:#fff;text-decoration:none">Accept invitation and set your password</a></p>`,
+          `<p><a href="${safeLink}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#4845d2;color:#fff;text-decoration:none">Confirm invitation and set your password</a></p>`,
           "<p>If the button doesn’t work, copy this link into your browser:</p>",
           `<p style="word-break:break-all">${safeLink}</p>`,
           "<p>If you weren’t expecting this invitation, you can ignore this email.</p>",

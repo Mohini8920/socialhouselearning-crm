@@ -34,6 +34,37 @@ function getInvitationCallbackUrl(
   return callbackUrl.toString();
 }
 
+export async function confirmInvitation(formData: FormData): Promise<void> {
+  const tokenHash = z.string().trim().min(1).max(512).safeParse(
+    formData.get("token_hash"),
+  );
+  const type = z.enum(["invite", "magiclink"]).safeParse(formData.get("type"));
+  const next = z.enum(["/set-password", "/dashboard"]).safeParse(
+    formData.get("next"),
+  );
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
+
+  if (!tokenHash.success || !type.success || !next.success) {
+    redirect(`${basePath}/login?invite=invalid`);
+  }
+
+  const supabase = await createClient();
+  if (!supabase) {
+    redirect(`${basePath}/login?invite=invalid`);
+  }
+
+  const { error } = await supabase.auth.verifyOtp({
+    type: type.data,
+    token_hash: tokenHash.data,
+  });
+  if (error) {
+    console.error("Could not verify CRM invitation link:", error.message);
+    redirect(`${basePath}/login?invite=invalid`);
+  }
+
+  redirect(`${basePath}${next.data}`);
+}
+
 async function deliverInvitationLink(
   adminClient: NonNullable<ReturnType<typeof createAdminClient>>,
   email: string,
